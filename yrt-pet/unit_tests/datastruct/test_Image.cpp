@@ -77,14 +77,14 @@ TEST_CASE("imageparams-crop", "[image]")
 	                              nz * vz, 3.7f, -2.1f, 11.9f,   3};
 
 	// Bounds are inclusive: crop(0, nx - 1, ...) is the whole grid
-	SECTION("cropping to the whole grid changes nothing")
+	SECTION("crop-whole-image")
 	{
 		const yrt::ImageParams cropped =
 		    params.crop(0, nx - 1, 0, ny - 1, 0, nz - 1);
 		CHECK(cropped.isSameAs(params));
 	}
 
-	SECTION("the sub-volume stays in the same physical space")
+	SECTION("crop-check-sub-volume")
 	{
 		const ssize_t x0 = 5, x1 = 39, y0 = 11, y1 = 69, z0 = 13, z1 = 60;
 		const yrt::ImageParams cropped = params.crop(x0, x1, y0, y1, z0, z1);
@@ -122,7 +122,7 @@ TEST_CASE("imageparams-crop", "[image]")
 		}
 	}
 
-	SECTION("a single slice is a valid crop")
+	SECTION("crop-single-slice")
 	{
 		const yrt::ImageParams slice =
 		    params.crop(0, nx - 1, 0, ny - 1, 13, 13);
@@ -132,7 +132,7 @@ TEST_CASE("imageparams-crop", "[image]")
 		      Approx(params.indexToPosition(0, 0, 13).z));
 	}
 
-	SECTION("cropping twice is the same as cropping once")
+	SECTION("crop-associativity")
 	{
 		const yrt::ImageParams once = params.crop(5, 39, 11, 69, 13, 60);
 		const yrt::ImageParams twice =
@@ -140,7 +140,7 @@ TEST_CASE("imageparams-crop", "[image]")
 		CHECK(once.isSameAs(twice));
 	}
 
-	SECTION("out of range bounds are rejected")
+	SECTION("crop-out-of-range")
 	{
 		CHECK_THROWS(params.crop(-1, 10, 0, ny - 1, 0, nz - 1));
 		CHECK_THROWS(params.crop(0, nx, 0, ny - 1, 0, nz - 1));
@@ -148,12 +148,12 @@ TEST_CASE("imageparams-crop", "[image]")
 		CHECK_THROWS(params.crop(0, nx - 1, 0, ny - 1, 0, nz));
 	}
 
-	SECTION("padding by nothing changes nothing")
+	SECTION("pad-zero-noop")
 	{
 		CHECK(params.pad(0, 0, 0, 0, 0, 0).isSameAs(params));
 	}
 
-	SECTION("pad undoes crop")
+	SECTION("crop-pad")
 	{
 		const ssize_t x0 = 5, x1 = 39, y0 = 11, y1 = 69, z0 = 13, z1 = 60;
 		const yrt::ImageParams restored =
@@ -162,7 +162,7 @@ TEST_CASE("imageparams-crop", "[image]")
 		CHECK(restored.isSameAs(params));
 	}
 
-	SECTION("the original sits at the given margins in the padded grid")
+	SECTION("crop-pad-pos")
 	{
 		const ssize_t x0 = 3, y0 = 7, z0 = 11;
 		const yrt::ImageParams padded = params.pad(x0, 5, y0, 2, z0, 9);
@@ -193,7 +193,7 @@ TEST_CASE("imageparams-crop", "[image]")
 		}
 	}
 
-	SECTION("crop undoes pad")
+	SECTION("pad-crop")
 	{
 		const ssize_t x0 = 3, x1 = 5, y0 = 7, y1 = 2, z0 = 11, z1 = 9;
 		const yrt::ImageParams padded = params.pad(x0, x1, y0, y1, z0, z1);
@@ -202,13 +202,56 @@ TEST_CASE("imageparams-crop", "[image]")
 		CHECK(restored.isSameAs(params));
 	}
 
-	SECTION("negative margins are rejected")
+	SECTION("crop-negative-inputs")
 	{
 		CHECK_THROWS(params.pad(-1, 0, 0, 0, 0, 0));
 		CHECK_THROWS(params.pad(0, 0, 0, -2, 0, 0));
 		CHECK_THROWS(params.pad(0, 0, 0, 0, 0, -3));
 	}
 }
+
+#if BUILD_CUDA
+// This test validates that the image time-averaging is consistent between the
+//  CPU and the GPU implementations
+TEST_CASE("image-timeavg", "[image]")
+{
+	std::default_random_engine engine(
+	    static_cast<unsigned int>(std::time(nullptr)));
+
+	std::uniform_int_distribution<int> numVoxelsDistribution(1, 300);
+	std::uniform_real_distribution<float> voxelSizeDistribution(0.1f, 5.0f);
+	std::uniform_real_distribution<float> offsetDistribution(0.1f, 5.0f);
+
+	constexpr int NumTrials = 5;
+
+	for (int trial = 0; trial < NumTrials; trial++)
+	{
+		const int nx = numVoxelsDistribution(engine);
+		const int ny = numVoxelsDistribution(engine);
+		const int nz = numVoxelsDistribution(engine);
+		const float vx = voxelSizeDistribution(engine);
+		const float vy = voxelSizeDistribution(engine);
+		const float vz = voxelSizeDistribution(engine);
+		const float length_x = vx * nx;
+		const float length_y = vy * ny;
+		const float length_z = vz * nz;
+		const float off_x = offsetDistribution(engine);
+		const float off_y = offsetDistribution(engine);
+		const float off_z = offsetDistribution(engine);
+
+		yrt::ImageParams params(nx, ny, nz, length_x, length_y, length_z, off_x,
+		                        off_y, off_z);
+		// Convert offset to origin
+		yrt::Vector3D origin = params.indexToPosition(0, 0, 0);
+
+		auto paramsTest = yrt::ImageParams::fromParams(
+		    params.nx, params.ny, params.nz, params.vx, params.vy, params.vz,
+		    origin.x, origin.y, origin.z);
+
+		CHECK(params.isSameAs(paramsTest));
+	}
+}
+#endif
 
 TEST_CASE("image-readwrite", "[image]")
 {

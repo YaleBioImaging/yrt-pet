@@ -32,6 +32,7 @@ YRT-PET documentation
    usage/motion_file
    usage/histogram3d_format
    usage/randoms_histogram
+   usage/sinogram3d_format
    usage/rawd_file
    usage/sparse-histogram
    usage/imagepsf_file

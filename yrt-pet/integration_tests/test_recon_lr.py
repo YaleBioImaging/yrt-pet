@@ -319,3 +319,95 @@ def test_uhr2d_shepp_logan_lrem_updateh(osem_lr_H_data):
     out_img.bind(out_img_np)
     out_img.writeToFile(os.path.join(
         fold_out, fname_out_base + "_recon_image.nii.gz"))
+
+
+# %% Alternating W/H reconstruction
+
+
+_sens_copies_keep_alive = []
+
+
+def _make_lrem_alternating(d, use_gpu, H_np, sens_img=None):
+    osem = yrt.createOSEM(d["scanner"], use_gpu=use_gpu, is_low_rank=True)
+    osem.setImageParams(d["img_params"])
+    osem.setProjectorUpdaterType(yrt.UpdaterType.LR)
+    osem.setHBasisFromNumpy(H_np)
+    osem.setNumRays(1)
+    osem.setDataInput(d["dataset"])
+    if sens_img is not None:
+        # The sensitivity image is scaled in place by 1/num_subsets in
+        #  list-mode, so every reconstruction gets its own copy
+        sens_copy = yrt.ImageOwned(sens_img.getParams())
+        sens_copy.allocate()
+        np.array(sens_copy, copy=False)[:] = np.array(sens_img, copy=False)
+        osem.setSensitivityImages([sens_copy])
+        _sens_copies_keep_alive.append(sens_copy)
+    return osem
+
+
+@pytest.mark.parametrize("use_gpu", [True, False])
+@pytest.mark.parametrize("num_w_subsets,num_h_subsets", [(2, 6), (6, 2)])
+def test_uhr2d_shepp_logan_lrem_alternating(osem_lr_H_data, use_gpu,
+                                            num_w_subsets, num_h_subsets):
+    """
+    reconstructAlternating must give the same W and H as the Python loop
+    alternating reconstruct() calls with setUpdateH(False/True).
+    """
+    d = osem_lr_H_data
+    num_w_iter, num_h_iter, num_outer_iter = 1, 1, 2
+    H_start = np.copy(d["Hinit_np"])
+
+    # Sensitivity image
+    osem_sens = _make_lrem_alternating(d, use_gpu, np.copy(H_start))
+    [sens_img] = osem_sens.generateSensitivityImages()
+
+    # Reference: Python alternation loop
+    H_ref = np.copy(H_start)
+    W_ref = d["Winit"]
+    for _ in range(num_outer_iter):
+        osem = _make_lrem_alternating(d, use_gpu, H_ref, sens_img)
+        osem.setInitialEstimate(W_ref)
+        osem.setUpdateH(False)
+        osem.num_OSEM_subsets = num_w_subsets
+        osem.num_MLEM_iterations = num_w_iter
+        W_ref = osem.reconstruct()
+        osem = _make_lrem_alternating(d, use_gpu, H_ref, sens_img)
+        osem.setInitialEstimate(W_ref)
+        osem.setUpdateH(True)
+        osem.num_OSEM_subsets = num_h_subsets
+        osem.num_MLEM_iterations = num_h_iter
+        W_ref = osem.reconstruct()
+
+    # Single call
+    H_new = np.copy(H_start)
+    osem = _make_lrem_alternating(d, use_gpu, H_new, sens_img)
+    osem.setInitialEstimate(d["Winit"])
+    osem.num_MLEM_iterations = num_outer_iter
+    W_new = osem.reconstructAlternating(num_w_iterations=num_w_iter,
+                                        num_h_subsets=num_h_subsets,
+                                        num_h_iterations=num_h_iter,
+                                        num_w_subsets=num_w_subsets)
+    # User settings are not modified
+    assert osem.num_OSEM_subsets == 1
+    assert osem.num_MLEM_iterations == num_outer_iter
+
+    # Atomic float accumulation (GPU and CPU) makes the summation order, and
+    #  therefore the rounding, vary between runs
+    rtol = 2e-3 if use_gpu else 1e-3
+    assert not np.allclose(H_new, H_start)
+    np.testing.assert_allclose(H_new, H_ref, rtol=rtol, atol=1e-6)
+    _helper.assert_allclose_with_threshold(
+        np.array(W_new, copy=True), np.array(W_ref, copy=True), atol=0,
+        rtol=rtol, threshold=1e-5)
+
+
+def test_uhr2d_shepp_logan_lrem_alternating_subsets_conflict(
+        osem_lr_H_data):
+    d = osem_lr_H_data
+    osem = _make_lrem_alternating(d, True, np.copy(d["Hinit_np"]))
+    [sens_img] = osem.generateSensitivityImages()
+    osem.setSensitivityImages([sens_img])
+    osem.num_OSEM_subsets = 3
+    with pytest.raises(Exception):
+        osem.reconstructAlternating(num_w_iterations=1, num_h_subsets=4,
+                                    num_h_iterations=1, num_w_subsets=2)

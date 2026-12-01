@@ -39,12 +39,7 @@ void LREM_CPU::prepareBuffersForRecon()
 	const bool dualUpdate = isDualUpdate();
 
 	// Check LR Updater
-	Projector* proj = mp_projector.get();
-	ASSERT_MSG(proj != nullptr, "Projector undefined");
-	ProjectorUpdaterLR* lr =
-	    dynamic_cast<ProjectorUpdaterLR*>(proj->getUpdater());
-	ASSERT_MSG(lr != nullptr, "proj->getUpdater could not be cast "
-	                          "to ProjectorUpdaterLR");
+	ProjectorUpdaterLR* lr = getUpdaterLR();
 	ASSERT_MSG(lr->getUpdateH() == projectorParams.updateH,
 	           "Member updateH of ProjectorUpdaterLR is "
 	           "different than input updateH in projectorParams");
@@ -52,24 +47,18 @@ void LREM_CPU::prepareBuffersForRecon()
 	// HBasis shape is [rank, T]
 	const std::array<size_t, 2> dims = projectorParams.HBasis.getDims();
 	const auto rank = static_cast<int>(dims[0]);
+	m_cWUpdate.resize(rank, 0.f);
+	m_cHUpdate.resize(rank, 0.f);
+	m_hPhasePsfApplied = false;
 
-	if (!projectorParams.updateH || dualUpdate)
+	if (dualUpdate)
 	{
-		m_cWUpdate.resize(rank, 0.f);
 		generateWUpdateSensScaling();
-	}
-	if (projectorParams.updateH || dualUpdate)
-	{
-		m_cHUpdate.resize(rank, 0.f);
+
 		const Image& sensImage =
 		    *dynamic_cast<const Image*>(getSensImageBuffer());
 		generateHUpdateSensScaling(*outImage, sensImage);
 		mp_HNumerator->fill(0.f);
-		if (!dualUpdate)
-		{
-			// switch to H accumulation mode
-			lr->setUpdateH(projectorParams.updateH);
-		}
 		std::cout << "Setting HBasis for "
 		             "ProjectorUpdaterDeviceLR..."
 		          << std::endl;
@@ -78,16 +67,43 @@ void LREM_CPU::prepareBuffersForRecon()
 
 		lr->setCurrentImgBuffer(outImage.get());
 	}
+	else if (projectorParams.updateH)
+	{
+		prepareHUpdatePhase(1.0f);
+	}
+	else
+	{
+		prepareWUpdatePhase();
+	}
 }
 
 void LREM_CPU::resetEMUpdateImage()
 {
-	OSEM_CPU::resetEMUpdateImage();
+	// In H-update mode (without dual update), the EM update image buffer is
+	//  not used, no need to reset it
+	if (!projectorParams.updateH || isDualUpdate())
+	{
+		OSEM_CPU::resetEMUpdateImage();
+	}
 
 	if ((isLowRank() && projectorParams.updateH) || isDualUpdate())
 	{
 		mp_HNumerator->fill(0.f);
 	}
+}
+
+void LREM_CPU::computeEMUpdateImage()
+{
+	if (projectorParams.updateH && !isDualUpdate())
+	{
+		// W does not change during the H-update phase. If there is an
+		//  image-space PSF, it was already applied to W once in
+		//  prepareHUpdatePhase (outImage holds P*W), and the backward PSF is
+		//  not needed since only H is accumulated
+		computeEMUpdateImageForCurrentSubset();
+		return;
+	}
+	OSEM_CPU::computeEMUpdateImage();
 }
 
 void LREM_CPU::applyImageUpdate()
@@ -137,6 +153,13 @@ void LREM_CPU::completeSubset()
 	}
 }
 
+void LREM_CPU::endRecon()
+{
+	// Make sure outImage holds W (and not P*W)
+	leaveHUpdatePhase();
+	OSEM_CPU::endRecon();
+}
+
 void LREM_CPU::setupForDynamicRecon()
 {
 	OSEM_CPU::setupForDynamicRecon();
@@ -181,6 +204,150 @@ void LREM_CPU::saveForCurrentIteration()
 		saveHBasisBinary(saveIterPath, getCurrentMLEMIteration() + 1,
 		                 numDigitsInFilename);
 	}
+}
+
+std::unique_ptr<Image> LREM_CPU::reconstructAlternating(
+    int numWIterations, int numHSubsets, int numHIterations, int numWSubsets,
+    const std::string& out_fname)
+{
+	numWSubsets = resolveNumWSubsets(numWSubsets, num_OSEM_subsets);
+	checkAlternatingReconArgs(numWIterations, numHSubsets, numHIterations,
+	                          numWSubsets);
+	ASSERT_MSG(getDataInput() != nullptr, "Data input unspecified");
+	ASSERT_MSG(usingListModeInput,
+	           "Alternating reconstruction is only supported in List-Mode");
+
+	// These are restored at the end
+	const int originalNumOSEMSubsets = num_OSEM_subsets;
+	const bool originalUpdateH = projectorParams.updateH;
+
+	// Initialize in W-update mode, with the W subsets. The sensitivity image
+	//  is therefore scaled for the W subsets
+	num_OSEM_subsets = numWSubsets;
+	projectorParams.updateH = false;
+	checkReadyForRecon();
+	initializeForRecon();
+
+	// The sensitivity image is scaled by 1/numWSubsets. For the H updates, the
+	//  scaling is corrected through the H sensitivity scaling factor
+	const float hSensScale =
+	    static_cast<float>(numWSubsets) / static_cast<float>(numHSubsets);
+	const int numDigitsInFilename = util::numberOfDigits(num_MLEM_iterations);
+
+	for (int iter = 0; iter < num_MLEM_iterations; iter++)
+	{
+		setCurrentMLEMIteration(iter);
+		std::cout << "Alternating iteration " << iter + 1 << "/"
+		          << num_MLEM_iterations << "..." << std::endl;
+
+		// W-update phase. For the first iteration, initializeForRecon already
+		//  prepared it
+		if (iter > 0)
+		{
+			setNumSubsetsForPhase(numWSubsets);
+			prepareWUpdatePhase();
+		}
+		for (int wIter = 0; wIter < numWIterations; wIter++)
+		{
+			std::cout << "W-update iteration " << wIter + 1 << "/"
+			          << numWIterations << "..." << std::endl;
+			iterate();
+			completeMLEMIteration();
+		}
+
+		// H-update phase
+		setNumSubsetsForPhase(numHSubsets);
+		prepareHUpdatePhase(hSensScale);
+		for (int hIter = 0; hIter < numHIterations; hIter++)
+		{
+			std::cout << "H-update iteration " << hIter + 1 << "/"
+			          << numHIterations << "..." << std::endl;
+			iterate();
+			completeMLEMIteration();
+		}
+		leaveHUpdatePhase();
+
+		if (saveIterRanges.isIn(iter + 1))
+		{
+			// Save W (bypasses the updateH-dependent logic of
+			//  LREM_CPU::saveForCurrentIteration) and H
+			OSEM::saveForCurrentIteration();
+			saveHBasisBinary(saveIterPath, iter + 1, numDigitsInFilename);
+		}
+	}
+
+	std::unique_ptr<Image> outW = finalizeRecon(out_fname);
+
+	num_OSEM_subsets = originalNumOSEMSubsets;
+	projectorParams.updateH = originalUpdateH;
+
+	return outW;
+}
+
+void LREM_CPU::prepareWUpdatePhase()
+{
+	projectorParams.updateH = false;
+	getUpdaterLR()->setUpdateH(false);
+
+	// H may have changed since the last W-update phase
+	generateWUpdateSensScaling();
+}
+
+void LREM_CPU::prepareHUpdatePhase(float sensScale)
+{
+	ProjectorUpdaterLR* lr = getUpdaterLR();
+
+	projectorParams.updateH = true;
+	lr->setUpdateH(true);
+
+	// W may have changed since the last H-update phase. This has to be
+	//  computed with W itself (not P*W)
+	ASSERT(!m_hPhasePsfApplied);
+	const Image& sensImage = *dynamic_cast<const Image*>(getSensImageBuffer());
+	generateHUpdateSensScaling(*outImage, sensImage);
+	for (float& cH_r : m_cHUpdate)
+	{
+		cH_r *= sensScale;
+	}
+
+	// Reset H numerator
+	mp_HNumerator->fill(0.f);
+	std::cout << "Setting HBasis for ProjectorUpdaterLR..." << std::endl;
+	lr->setHBasis(projectorParams.HBasis);
+	lr->setHBasisWrite(*mp_HNumerator);  // write into mp_HWrite
+	lr->setCurrentImgBuffer(outImage.get());
+
+	// W does not change during the H-update phase, so the image-space PSF is
+	//  applied only once. After the swap, "outImage" holds P*W and
+	//  "imageTmpPsf" holds W
+	if (flagImagePSF)
+	{
+		ASSERT(mp_imageTmpPsf != nullptr);
+		mp_imageTmpPsf->fill(0.0);
+		imagePsf->applyA(outImage.get(), mp_imageTmpPsf.get());
+		outImage.swap(mp_imageTmpPsf);
+		m_hPhasePsfApplied = true;
+	}
+}
+
+void LREM_CPU::leaveHUpdatePhase()
+{
+	if (m_hPhasePsfApplied)
+	{
+		// Put W back in the "outImage" buffer
+		outImage.swap(mp_imageTmpPsf);
+		m_hPhasePsfApplied = false;
+	}
+}
+
+ProjectorUpdaterLR* LREM_CPU::getUpdaterLR() const
+{
+	Projector* proj = mp_projector.get();
+	ASSERT_MSG(proj != nullptr, "Projector undefined");
+	auto* lr = dynamic_cast<ProjectorUpdaterLR*>(proj->getUpdater());
+	ASSERT_MSG(lr != nullptr, "proj->getUpdater could not be cast "
+	                          "to ProjectorUpdaterLR");
+	return lr;
 }
 
 ProjectorParams& LREM_CPU::getProjectorParams()

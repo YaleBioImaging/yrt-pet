@@ -57,6 +57,11 @@ protected:
 	void completeSubset() override;
 	void completeMLEMIteration() override;
 	void endRecon() override;
+	void prepareBatchesForCurrentSubsets() override;
+
+	// Forward and back-project the current subset (all batches), without
+	//  applying any image-space PSF
+	void computeEMUpdateImageForCurrentSubset();
 
 	// Getters for internal objects
 	const cudaStream_t* getAuxStream() const;
@@ -105,6 +110,10 @@ protected:
 	std::unique_ptr<BinLoader> mp_binLoader;
 	std::unique_ptr<PropStructDevice<ProjectionPropertyType>> mpd_propStruct;
 	std::vector<GPUBatchSetup> m_batchSetups;  // One batch setup per subset
+	// Maximum number of elements in a batch allowed by the available memory
+	size_t m_maxNumElementsInBatch;
+	// Number of elements currently allocated in the bin loader and prop struct
+	size_t m_allocatedBatchSize;
 	// Corrector
 	std::unique_ptr<Corrector_GPU> mp_corrector;
 	// Objects used for projections

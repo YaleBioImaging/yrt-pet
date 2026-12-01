@@ -17,10 +17,17 @@ public:
 	explicit LREM_GPU(const Scanner& pr_scanner);
 	~LREM_GPU() override = default;
 
+	std::unique_ptr<Image>
+	    reconstructAlternating(int numWIterations, int numHSubsets,
+	                           int numHIterations, int numWSubsets,
+	                           const std::string& out_fname) override;
+
 	void prepareBuffersForRecon() override;
 	void resetEMUpdateImage() override;
+	void computeEMUpdateImage() override;
 	void applyImageUpdate() override;
 	void completeSubset() override;
+	void endRecon() override;
 	void setupForDynamicRecon() override;
 	void saveForCurrentIteration() override;
 
@@ -28,6 +35,10 @@ protected:
 	ProjectorParams& getProjectorParams() override;
 	ImageBase* getEMUpdateImageBuffer() override;
 	void setupProjectorUpdater(const ProjectorParams& params) override;
+
+	void prepareWUpdatePhase() override;
+	void prepareHUpdatePhase(float sensScale) override;
+	void leaveHUpdatePhase() override;
 
 private:
 	void generateHUpdateSensScalingInternal();

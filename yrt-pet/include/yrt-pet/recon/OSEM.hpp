@@ -140,6 +140,17 @@ protected:
 	virtual void completeMLEMIteration() = 0;
 	virtual void endRecon() = 0;
 
+	// Building blocks for custom reconstruction drivers (e.g. LR alternating)
+	void checkReadyForRecon() const;
+	void initializeForRecon();
+	std::unique_ptr<Image> finalizeRecon(const std::string& out_fname);
+	void setCurrentMLEMIteration(int iter);
+	// Changes the number of subsets in the middle of a reconstruction.
+	//  Rebuilds the bin iterators and calls prepareBatchesForCurrentSubsets()
+	//  (List-Mode only)
+	void setNumSubsetsForPhase(int numSubsets);
+	virtual void prepareBatchesForCurrentSubsets() {}
+
 	// Abstract Getters
 	virtual ImageBase* getSensImageBuffer() = 0;
 	virtual ImageBase* getMLEMImageBuffer() = 0;
@@ -176,7 +187,6 @@ protected:
 private:
 	void loadSubsetInternal(int p_subsetId, bool p_forRecon);
 	void initializeForSensImgGen();
-	void initializeForRecon();
 	void generateSensitivityImagesCore(
 	    bool saveOnDisk, const std::string& out_fname, bool saveOnMemory,
 	    std::vector<std::unique_ptr<Image>>& sensImages);

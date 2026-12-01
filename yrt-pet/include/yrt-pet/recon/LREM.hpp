@@ -26,9 +26,38 @@ public:
 	void saveHBasisBinary(const std::string& base_path, int iter,
 	                      int numDigitsInFilename);
 
+	// Alternating W/H reconstruction in a single call (List-Mode only).
+	//  Every outer iteration (num_MLEM_iterations of them) does:
+	//   - numWIterations iterations of W updates with numWSubsets subsets
+	//   - numHIterations iterations of H updates with numHSubsets subsets
+	//  If numWSubsets is negative, num_OSEM_subsets is used.
+	//  H is updated in place (in the bound HBasis), W is returned.
+	virtual std::unique_ptr<Image>
+	    reconstructAlternating(int numWIterations, int numHSubsets,
+	                           int numHIterations, int numWSubsets,
+	                           const std::string& out_fname) = 0;
+
 	virtual ProjectorParams& getProjectorParams() = 0;
 
+	static constexpr int DEFAULT_NUM_SUBSETS_UNSET = 1;
+
 protected:
+	// Phase management for the W/H updates
+	//  Sets the updater in W-update mode and computes the W sensitivity scaling
+	virtual void prepareWUpdatePhase() = 0;
+	//  Sets the updater in H-update mode, resets the H numerator, computes the
+	//  H sensitivity scaling (multiplied by "sensScale") and, if an image-space
+	//  PSF is used, applies it to W once for the whole phase
+	virtual void prepareHUpdatePhase(float sensScale) = 0;
+	//  Puts W back in the MLEM image buffer if the PSF was applied to it
+	virtual void leaveHUpdatePhase() = 0;
+
+	// Returns the number of subsets to use for the W updates, given the
+	//  argument provided and the value of num_OSEM_subsets
+	static int resolveNumWSubsets(int numWSubsets, int numOSEMSubsets);
+	void checkAlternatingReconArgs(int numWIterations, int numHSubsets,
+	                               int numHIterations, int numWSubsets);
+
 	void resetSensScaling();
 	void applyHUpdate();
 	void generateWUpdateSensScaling();
@@ -41,5 +70,8 @@ protected:
 	std::vector<float> m_cHUpdate;
 	// LR H Numerator in H update case
 	std::unique_ptr<Array2DOwned<float>> mp_HNumerator;
+	// True when the MLEM image buffer holds P*W (PSF applied) during an
+	//  H-update phase. The original W is then kept in a temporary buffer
+	bool m_hPhasePsfApplied = false;
 };
 }  // namespace yrt

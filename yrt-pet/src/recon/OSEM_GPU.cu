@@ -38,7 +38,9 @@ OSEM_GPU::OSEM_GPU(const Scanner& pr_scanner)
       mpd_sensImageBuffer(nullptr),
       mpd_mlemImage(nullptr),
       mpd_tmpImage1(nullptr),
-      mpd_tmpImage2(nullptr)
+      mpd_tmpImage2(nullptr),
+      m_maxNumElementsInBatch(0ull),
+      m_allocatedBatchSize(0ull)
 {
 	std::cout << "Creating an instance of OSEM GPU..." << std::endl;
 
@@ -416,7 +418,7 @@ void OSEM_GPU::prepareBuffersForRecon()
 	const size_t memAvailable_bytes = getMemAvailable(DefaultMemoryShare);
 	const unsigned int elementSize_bytes =
 	    mp_binLoader->getProjectionPropertiesElementSize();
-	const size_t maxNumElementsInBatch =
+	m_maxNumElementsInBatch =
 	    memAvailable_bytes /
 	    (globals::ThreadsPerBlockData * elementSize_bytes) *
 	    globals::ThreadsPerBlockData;
@@ -426,15 +428,58 @@ void OSEM_GPU::prepareBuffersForRecon()
 	for (size_t subsetId = 0; subsetId < num_OSEM_subsets; subsetId++)
 	{
 		m_batchSetups.emplace_back(m_binIterators.at(subsetId)->size(),
-		                           maxNumElementsInBatch);
+		                           m_maxNumElementsInBatch);
+	}
+
+	m_allocatedBatchSize = getMaxBatchSize();
+
+	std::cout << "Allocating projection properties..." << std::endl;
+	mp_binLoader->allocate(m_allocatedBatchSize);  // Host-side buffer
+	mpd_propStruct->allocate(m_allocatedBatchSize,
+	                         {getMainStream(), true});  // Device-side buffer
+}
+
+void OSEM_GPU::prepareBatchesForCurrentSubsets()
+{
+	ASSERT_MSG(m_maxNumElementsInBatch > 0,
+	           "Buffers for reconstruction were not prepared");
+
+	m_batchSetups.clear();
+	m_batchSetups.reserve(num_OSEM_subsets);
+	for (size_t subsetId = 0; subsetId < num_OSEM_subsets; subsetId++)
+	{
+		m_batchSetups.emplace_back(m_binIterators.at(subsetId)->size(),
+		                           m_maxNumElementsInBatch);
 	}
 
 	const size_t maxBatchSize = getMaxBatchSize();
 
-	std::cout << "Allocating projection properties..." << std::endl;
-	mp_binLoader->allocate(maxBatchSize);  // Host-side buffer
-	mpd_propStruct->allocate(maxBatchSize,
-	                         {getMainStream(), true});  // Device-side buffer
+	// Grow-only re-allocation. This only happens if the new subsets are larger
+	//  than the ones the buffers were allocated for. The current buffers are
+	//  deallocated first to stay within the memory budget computed in
+	//  prepareBuffersForRecon
+	if (maxBatchSize > m_allocatedBatchSize)
+	{
+		std::cout << "Re-allocating projection properties..." << std::endl;
+
+		const std::set<ProjectionPropertyType> properties =
+		    getNeededProperties(true);
+		const std::vector<Constraint*> constraints =
+		    getConstraintsAsVectorOfPointers();
+
+		mp_binLoader = nullptr;
+		mpd_propStruct = nullptr;
+
+		mp_binLoader = std::make_unique<BinLoader>(constraints, properties);
+		mpd_propStruct =
+		    std::make_unique<PropStructDevice<ProjectionPropertyType>>(
+		        properties);
+
+		m_allocatedBatchSize = maxBatchSize;
+		mp_binLoader->allocate(m_allocatedBatchSize);  // Host-side buffer
+		mpd_propStruct->allocate(m_allocatedBatchSize,
+		                         {getMainStream(), true});  // Device-side
+	}
 }
 
 void OSEM_GPU::loadCurrentSubset(bool forRecon)
@@ -468,6 +513,29 @@ void OSEM_GPU::computeEMUpdateImage()
 		mpd_mlemImage.swap(mpd_tmpImage2);
 	}
 
+	computeEMUpdateImageForCurrentSubset();
+
+	// Backward PSF
+	if (flagImagePSF)
+	{
+		// We swap again here so that the "mlemImage" buffer gets back to
+		// storing the original
+		//  MLEM image.
+		//  This way, we can use the "tmpImage2" buffer to compute the PSF
+		mpd_tmpImage2.swap(mpd_mlemImage);
+
+		// YN: Is this initialization necessary ?
+		mpd_tmpImage2->fill(0.0);
+		imagePsf->applyAH(mpd_tmpImage1.get(), mpd_tmpImage2.get());
+
+		// We swap these two buffers so that we can use "tmpImage1" to
+		//  apply the image update
+		mpd_tmpImage1.swap(mpd_tmpImage2);
+	}
+}
+
+void OSEM_GPU::computeEMUpdateImageForCurrentSubset()
+{
 	const int currentSubset = getCurrentOSEMSubset();
 	const int numBatchesInCurrentSubset = getNumBatchesInSubset(currentSubset);
 
@@ -490,24 +558,6 @@ void OSEM_GPU::computeEMUpdateImage()
 	if (mainStream != nullptr)
 	{
 		cudaStreamSynchronize(*mainStream);
-	}
-
-	// Backward PSF
-	if (flagImagePSF)
-	{
-		// We swap again here so that the "mlemImage" buffer gets back to
-		// storing the original
-		//  MLEM image.
-		//  This way, we can use the "tmpImage2" buffer to compute the PSF
-		mpd_tmpImage2.swap(mpd_mlemImage);
-
-		// YN: Is this initialization necessary ?
-		mpd_tmpImage2->fill(0.0);
-		imagePsf->applyAH(mpd_tmpImage1.get(), mpd_tmpImage2.get());
-
-		// We swap these two buffers so that we can use "tmpImage1" to
-		//  apply the image update
-		mpd_tmpImage1.swap(mpd_tmpImage2);
 	}
 }
 
@@ -536,6 +586,8 @@ void OSEM_GPU::endRecon()
 	mp_corrector->resetAllPrecomputedFactors();
 	mp_binLoader = nullptr;
 	mpd_propStruct = nullptr;
+	m_maxNumElementsInBatch = 0ull;
+	m_allocatedBatchSize = 0ull;
 }
 
 const cudaStream_t* OSEM_GPU::getAuxStream() const

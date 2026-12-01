@@ -314,22 +314,7 @@ void OSEM::setSensitivityImage(Image* sensImage, int subset)
 
 std::unique_ptr<Image> OSEM::reconstruct(const std::string& out_fname)
 {
-	ASSERT_MSG(mp_dataInput != nullptr, "Data input unspecified");
-	ASSERT_MSG(!m_sensitivityImages.empty(), "Sensitivity image(s) not set");
-	ASSERT_MSG(num_OSEM_subsets > 0, "Not enough OSEM subsets");
-	ASSERT_MSG(num_MLEM_iterations > 0, "Not enough MLEM iterations");
-	ASSERT_MSG(imageParams.isValid(), "Image parameters not valid/set");
-
-	const int expectedNumberOfSensImages = getExpectedSensImagesAmount();
-	if (expectedNumberOfSensImages !=
-	    static_cast<int>(m_sensitivityImages.size()))
-	{
-		throw std::logic_error("The number of sensitivity images provided does "
-		                       "not match the number of subsets. Expected " +
-		                       std::to_string(expectedNumberOfSensImages) +
-		                       " but received " +
-		                       std::to_string(m_sensitivityImages.size()));
-	}
+	checkReadyForRecon();
 
 	initializeForRecon();
 
@@ -350,6 +335,31 @@ std::unique_ptr<Image> OSEM::reconstruct(const std::string& out_fname)
 		completeMLEMIteration();
 	}
 
+	return finalizeRecon(out_fname);
+}
+
+void OSEM::checkReadyForRecon() const
+{
+	ASSERT_MSG(mp_dataInput != nullptr, "Data input unspecified");
+	ASSERT_MSG(!m_sensitivityImages.empty(), "Sensitivity image(s) not set");
+	ASSERT_MSG(num_OSEM_subsets > 0, "Not enough OSEM subsets");
+	ASSERT_MSG(num_MLEM_iterations > 0, "Not enough MLEM iterations");
+	ASSERT_MSG(imageParams.isValid(), "Image parameters not valid/set");
+
+	const int expectedNumberOfSensImages = getExpectedSensImagesAmount();
+	if (expectedNumberOfSensImages !=
+	    static_cast<int>(m_sensitivityImages.size()))
+	{
+		throw std::logic_error("The number of sensitivity images provided does "
+		                       "not match the number of subsets. Expected " +
+		                       std::to_string(expectedNumberOfSensImages) +
+		                       " but received " +
+		                       std::to_string(m_sensitivityImages.size()));
+	}
+}
+
+std::unique_ptr<Image> OSEM::finalizeRecon(const std::string& out_fname)
+{
 	endRecon();
 
 	// Deallocate the copied sensitivity image if it was allocated
@@ -872,6 +882,25 @@ int OSEM::getCurrentMLEMIteration() const
 const BinIterator* OSEM::getBinIterator(int subsetId) const
 {
 	return m_binIterators[subsetId].get();
+}
+
+void OSEM::setCurrentMLEMIteration(int iter)
+{
+	m_current_MLEM_iteration = iter;
+}
+
+void OSEM::setNumSubsetsForPhase(int numSubsets)
+{
+	ASSERT_MSG(numSubsets > 0, "Number of subsets must be larger than 0");
+	// In histogram mode, there is one sensitivity image per subset, so the
+	//  number of subsets cannot change in the middle of a reconstruction
+	ASSERT_MSG(usingListModeInput,
+	           "Changing the number of subsets during a reconstruction is only "
+	           "supported in List-Mode");
+
+	num_OSEM_subsets = numSubsets;
+	initializeBinIterators(getDataInput());
+	prepareBatchesForCurrentSubsets();
 }
 
 void OSEM::loadSubsetInternal(int p_subsetId, bool p_forRecon)

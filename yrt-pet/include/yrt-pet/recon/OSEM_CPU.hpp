@@ -43,6 +43,9 @@ protected:
 	void loadCurrentSubset(bool forRecon) override;
 	void resetEMUpdateImage() override;
 	void computeEMUpdateImage() override;
+	// Forward and back-project the current subset, without applying any
+	//  image-space PSF
+	void computeEMUpdateImageForCurrentSubset();
 	void applyImageUpdate() override;
 	void completeSubset() override;
 	void completeMLEMIteration() override;

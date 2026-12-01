@@ -296,6 +296,28 @@ void OSEM_CPU::computeEMUpdateImage()
 		outImage.swap(mp_imageTmpPsf);
 	}
 
+	computeEMUpdateImageForCurrentSubset();
+
+	// Backward PSF
+	if (flagImagePSF)
+	{
+		// We swap again here so that outImage gets back to storing the original
+		//  MLEM image. This way, we can use the imageTmpPsf buffer to compute
+		//  the PSF
+		mp_imageTmpPsf.swap(outImage);
+
+		// YN: Is this initialization necessary ?
+		mp_imageTmpPsf->fill(0.0);
+		imagePsf->applyAH(mp_mlemImageTmpEMRatio.get(), mp_imageTmpPsf.get());
+
+		// We swap these two buffers so that we can use mlemImageTmpEMRatio to
+		//  apply the image update
+		mp_mlemImageTmpEMRatio.swap(mp_imageTmpPsf);
+	}
+}
+
+void OSEM_CPU::computeEMUpdateImageForCurrentSubset()
+{
 	const Image* inputImageForForwardProj = outImage.get();
 	Image* destImageForBackproj =
 	    dynamic_cast<Image*>(getEMUpdateImageBuffer());
@@ -375,23 +397,6 @@ void OSEM_CPU::computeEMUpdateImage()
 			                              props, pos, update);
 		    }
 	    });
-
-	// Backward PSF
-	if (flagImagePSF)
-	{
-		// We swap again here so that outImage gets back to storing the original
-		//  MLEM image. This way, we can use the imageTmpPsf buffer to compute
-		//  the PSF
-		mp_imageTmpPsf.swap(outImage);
-
-		// YN: Is this initialization necessary ?
-		mp_imageTmpPsf->fill(0.0);
-		imagePsf->applyAH(mp_mlemImageTmpEMRatio.get(), mp_imageTmpPsf.get());
-
-		// We swap these two buffers so that we can use mlemImageTmpEMRatio to
-		//  apply the image update
-		mp_mlemImageTmpEMRatio.swap(mp_imageTmpPsf);
-	}
 }
 
 void OSEM_CPU::applyImageUpdate()

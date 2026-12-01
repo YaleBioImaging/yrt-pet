@@ -6,6 +6,7 @@
 #pragma once
 
 #include "yrt-pet/operators/OperatorProjectorBase.hpp"
+#include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/Types.hpp"
 
 #include <cuda_runtime.h>
@@ -443,7 +444,30 @@ public:
 		return out;
 	}
 
-	void setUpdateH(bool updateH) { m_updateH = updateH; }
+	void setUpdateH(bool updateH)
+	{
+		const bool hasChanged = (static_cast<bool>(m_updateH) != updateH);
+		m_updateH = updateH;
+
+		// The device-side updater stores its own copy of "updateH" at
+		//  construction. If it already exists, re-construct it in place (same
+		//  device pointer slot, same H buffers) so the flag reaches the device.
+		//  Note: LRDUALUPDATE is not implemented on the device
+		if (hasChanged && mpd_updater != nullptr &&
+		    m_updaterType == UpdaterType::LR)
+		{
+			ASSERT_MSG(mpd_HBasisDeviceArray != nullptr &&
+			               mpd_HBasisWriteDeviceArray != nullptr,
+			           "H buffers are not allocated on the device");
+			destroyUpdaterOnDevice<<<1, 1>>>(mpd_updater);
+			constructUpdaterOnDevice<<<1, 1>>>(
+			    mpd_updater, m_updaterType,
+			    mpd_HBasisDeviceArray->getDevicePointer(),
+			    mpd_HBasisWriteDeviceArray->getDevicePointer(), m_rank,
+			    m_numDynamicFrames, m_updateH);
+			cudaDeviceSynchronize();
+		}
+	}
 
 	bool getUpdateH() const { return m_updateH; }
 

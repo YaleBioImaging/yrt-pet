@@ -13,6 +13,7 @@
 #if BUILD_PYBIND11
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 namespace py = pybind11;
 
@@ -27,6 +28,17 @@ void py_setup_lrem(py::module& m)
 	c.def("isDualUpdate", &LREM::isDualUpdate);
 	c.def("setUpdateH", &LREM::setUpdateH, "update_h"_a);
 	c.def("setHBasis", &LREM::setHBasis, "h_basis"_a);
+	c.def(
+	    "reconstructAlternating",
+	    [](LREM& self, int numWIterations, int numHSubsets, int numHIterations,
+	       std::optional<int> numWSubsets, const std::string& out_fname)
+	    {
+		    return self.reconstructAlternating(
+		        numWIterations, numHSubsets, numHIterations,
+		        numWSubsets.has_value() ? numWSubsets.value() : -1, out_fname);
+	    },
+	    "num_w_iterations"_a, "num_h_subsets"_a, "num_h_iterations"_a,
+	    "num_w_subsets"_a = py::none(), "out_fname"_a = "");
 
 	c.def(
 	    "setHBasisFromNumpy",
@@ -241,11 +253,13 @@ void LREM::generateWUpdateSensScaling()
 	float* cWUpdate_r = m_cWUpdate.data();
 	for (int r = 0; r < rank; ++r)
 	{
-		cWUpdate_r[r] = 0.f;
+		// Accumulate in double for precision, store in float
+		double cr = 0.0;
 		for (int t = 0; t < T; ++t)
 		{
-			cWUpdate_r[r] += projectorParams.HBasis[r][t];
+			cr += static_cast<double>(projectorParams.HBasis[r][t]);
 		}
+		cWUpdate_r[r] = static_cast<float>(cr);
 	}
 }
 
@@ -269,21 +283,58 @@ void LREM::generateHUpdateSensScaling(const Image& Wimage,
 
 	for (int r = 0; r < rank; ++r)
 	{
-		std::vector<float> cr_threadLocal(numThreads, 0.f);
+		// Accumulate in double for precision, store in float
+		std::vector<double> cr_threadLocal(numThreads, 0.0);
 		const auto* Wr = W_ptr + r * J;
 
-		util::parallelForChunked(J, numThreads, [&](size_t j, size_t tid)
-		                         { cr_threadLocal[tid] += Wr[j] * s_ptr[j]; });
+		util::parallelForChunked(
+		    J, numThreads, [&](size_t j, size_t tid)
+		    { cr_threadLocal[tid] += static_cast<double>(Wr[j]) * s_ptr[j]; });
 
-		float cr = 0.0f;
+		double cr = 0.0;
 
 		for (int t = 0; t < numThreads; ++t)
 		{
 			cr += cr_threadLocal[t];
 		}
 
-		c_HUpdate_r[r] = cr;
+		c_HUpdate_r[r] = static_cast<float>(cr);
 	}
+}
+
+int LREM::resolveNumWSubsets(int numWSubsets, int numOSEMSubsets)
+{
+	if (numWSubsets <= 0)
+	{
+		// Not provided, use num_OSEM_subsets
+		return numOSEMSubsets;
+	}
+	if (numOSEMSubsets != DEFAULT_NUM_SUBSETS_UNSET &&
+	    numOSEMSubsets != numWSubsets)
+	{
+		throw std::invalid_argument(
+		    "The number of subsets for the W updates was given (" +
+		    std::to_string(numWSubsets) +
+		    ") but differs from num_OSEM_subsets (" +
+		    std::to_string(numOSEMSubsets) +
+		    "). Either provide only one of them or make them equal.");
+	}
+	return numWSubsets;
+}
+
+void LREM::checkAlternatingReconArgs(int numWIterations, int numHSubsets,
+                                     int numHIterations, int numWSubsets)
+{
+	ASSERT_MSG(isLowRank(), "Alternating reconstruction requires the "
+	                        "Low-Rank updater");
+	ASSERT_MSG(!isDualUpdate(), "Alternating reconstruction is not compatible "
+	                            "with the dual (W and H) update");
+	ASSERT_MSG(numWSubsets > 0, "Number of W subsets must be larger than 0");
+	ASSERT_MSG(numWIterations > 0,
+	           "Number of W iterations must be larger than 0");
+	ASSERT_MSG(numHSubsets > 0, "Number of H subsets must be larger than 0");
+	ASSERT_MSG(numHIterations > 0,
+	           "Number of H iterations must be larger than 0");
 }
 
 void LREM::allocateHBasisTmpBuffer()

@@ -62,32 +62,56 @@ void LREM_GPU::prepareBuffersForRecon()
 	// HBasis is rank x T
 	const std::array<size_t, 2> dims = projectorParams.HBasis.getDims();
 	const auto rank = static_cast<int>(dims[0]);
+	m_cWUpdate.resize(rank, 0.f);
+	m_cHUpdate.resize(rank, 0.f);
+	m_hPhasePsfApplied = false;
 
-	if (!projectorParams.updateH || dualUpdate)
+	if (dualUpdate)
 	{
-		m_cWUpdate.resize(rank, 0.f);
 		generateWUpdateSensScaling();
 		sync_cWUpdateHostToDevice();
-	}
-	if (projectorParams.updateH || dualUpdate)
-	{
-		m_cHUpdate.resize(rank, 0.f);
 		// TODO: This is suboptimal as the HUpdateSensScaling could be done
 		//  on GPU
 		generateHUpdateSensScalingInternal();
-		// Is this necessary ?
+	}
+	else if (projectorParams.updateH)
+	{
+		prepareHUpdatePhase(1.0f);
+	}
+	else
+	{
+		prepareWUpdatePhase();
 	}
 }
 
 void LREM_GPU::resetEMUpdateImage()
 {
-	OSEM_GPU::resetEMUpdateImage();
+	// In H-update mode (without dual update), the EM update image buffer is
+	//  not used, no need to reset it
+	if (!projectorParams.updateH || isDualUpdate())
+	{
+		OSEM_GPU::resetEMUpdateImage();
+	}
 
 	if (isLowRank() && projectorParams.updateH)
 	{
 		mp_HNumerator->fill(0.f);
 		syncHostToDeviceHBasisWrite();
 	}
+}
+
+void LREM_GPU::computeEMUpdateImage()
+{
+	if (projectorParams.updateH && !isDualUpdate())
+	{
+		// W does not change during the H-update phase. If there is an
+		//  image-space PSF, it was already applied to W once in
+		//  prepareHUpdatePhase (the MLEM image buffer holds P*W), and the
+		//  backward PSF is not needed since only H is accumulated
+		computeEMUpdateImageForCurrentSubset();
+		return;
+	}
+	OSEM_GPU::computeEMUpdateImage();
 }
 
 void LREM_GPU::applyImageUpdate()
@@ -127,6 +151,13 @@ void LREM_GPU::completeSubset()
 		// Sync back new Host side values to device
 		sync_cWUpdateHostToDevice();
 	}
+}
+
+void LREM_GPU::endRecon()
+{
+	// Make sure the MLEM image buffer holds W (and not P*W)
+	leaveHUpdatePhase();
+	OSEM_GPU::endRecon();
 }
 
 void LREM_GPU::setupForDynamicRecon()
@@ -173,6 +204,135 @@ void LREM_GPU::saveForCurrentIteration()
 	{
 		saveHBasisBinary(saveIterPath, getCurrentMLEMIteration() + 1,
 		                 numDigitsInFilename);
+	}
+}
+
+std::unique_ptr<Image> LREM_GPU::reconstructAlternating(
+    int numWIterations, int numHSubsets, int numHIterations, int numWSubsets,
+    const std::string& out_fname)
+{
+	numWSubsets = resolveNumWSubsets(numWSubsets, num_OSEM_subsets);
+	checkAlternatingReconArgs(numWIterations, numHSubsets, numHIterations,
+	                          numWSubsets);
+	ASSERT_MSG(getDataInput() != nullptr, "Data input unspecified");
+	ASSERT_MSG(usingListModeInput,
+	           "Alternating reconstruction is only supported in List-Mode");
+
+	// These are restored at the end
+	const int originalNumOSEMSubsets = num_OSEM_subsets;
+	const bool originalUpdateH = projectorParams.updateH;
+
+	// Initialize in W-update mode, with the W subsets. The sensitivity image
+	//  is therefore scaled for the W subsets
+	num_OSEM_subsets = numWSubsets;
+	projectorParams.updateH = false;
+	checkReadyForRecon();
+	initializeForRecon();
+
+	// The sensitivity image is scaled by 1/numWSubsets. For the H updates, the
+	//  scaling is corrected through the H sensitivity scaling factor
+	const float hSensScale =
+	    static_cast<float>(numWSubsets) / static_cast<float>(numHSubsets);
+	const int numDigitsInFilename = util::numberOfDigits(num_MLEM_iterations);
+
+	for (int iter = 0; iter < num_MLEM_iterations; iter++)
+	{
+		setCurrentMLEMIteration(iter);
+		std::cout << "Alternating iteration " << iter + 1 << "/"
+		          << num_MLEM_iterations << "..." << std::endl;
+
+		// W-update phase. For the first iteration, initializeForRecon already
+		//  prepared it
+		if (iter > 0)
+		{
+			setNumSubsetsForPhase(numWSubsets);
+			prepareWUpdatePhase();
+		}
+		for (int wIter = 0; wIter < numWIterations; wIter++)
+		{
+			std::cout << "W-update iteration " << wIter + 1 << "/"
+			          << numWIterations << "..." << std::endl;
+			iterate();
+			completeMLEMIteration();
+		}
+
+		// H-update phase
+		setNumSubsetsForPhase(numHSubsets);
+		prepareHUpdatePhase(hSensScale);
+		for (int hIter = 0; hIter < numHIterations; hIter++)
+		{
+			std::cout << "H-update iteration " << hIter + 1 << "/"
+			          << numHIterations << "..." << std::endl;
+			iterate();
+			completeMLEMIteration();
+		}
+		leaveHUpdatePhase();
+
+		if (saveIterRanges.isIn(iter + 1))
+		{
+			// Save W (bypasses the updateH-dependent logic of
+			//  LREM_GPU::saveForCurrentIteration) and H
+			OSEM::saveForCurrentIteration();
+			saveHBasisBinary(saveIterPath, iter + 1, numDigitsInFilename);
+		}
+	}
+
+	std::unique_ptr<Image> outW = finalizeRecon(out_fname);
+
+	num_OSEM_subsets = originalNumOSEMSubsets;
+	projectorParams.updateH = originalUpdateH;
+
+	return outW;
+}
+
+void LREM_GPU::prepareWUpdatePhase()
+{
+	projectorParams.updateH = false;
+	m_updaterContainer.setUpdateH(false);
+
+	// H may have changed since the last W-update phase
+	generateWUpdateSensScaling();
+	sync_cWUpdateHostToDevice();
+}
+
+void LREM_GPU::prepareHUpdatePhase(float sensScale)
+{
+	projectorParams.updateH = true;
+	m_updaterContainer.setUpdateH(true);
+
+	// Reset H numerator
+	mp_HNumerator->fill(0.f);
+	m_updaterContainer.setHBasisWrite(*mp_HNumerator);
+
+	// W may have changed since the last H-update phase. This has to be
+	//  computed with W itself (not P*W)
+	ASSERT(!m_hPhasePsfApplied);
+	generateHUpdateSensScalingInternal();
+	for (float& cH_r : m_cHUpdate)
+	{
+		cH_r *= sensScale;
+	}
+
+	// W does not change during the H-update phase, so the image-space PSF is
+	//  applied only once. After the swap, "mlemImage" holds P*W and "tmpImage2"
+	//  holds W
+	if (flagImagePSF)
+	{
+		ASSERT(mpd_tmpImage2 != nullptr);
+		mpd_tmpImage2->fill(0.0);
+		imagePsf->applyA(mpd_mlemImage.get(), mpd_tmpImage2.get());
+		mpd_mlemImage.swap(mpd_tmpImage2);
+		m_hPhasePsfApplied = true;
+	}
+}
+
+void LREM_GPU::leaveHUpdatePhase()
+{
+	if (m_hPhasePsfApplied)
+	{
+		// Put W back in the "mlemImage" buffer
+		mpd_mlemImage.swap(mpd_tmpImage2);
+		m_hPhasePsfApplied = false;
 	}
 }
 
@@ -233,15 +393,26 @@ void LREM_GPU::generateHUpdateSensScalingInternal()
 	W_img->allocate();
 	W_imgDevice->transferToHostMemory(W_img.get(), true);
 
-	const ImageDevice* s_imgDevice = mpd_sensImageBuffer.get();
-	ASSERT(s_imgDevice != nullptr);
+	if (usingListModeInput)
+	{
+		// In List-Mode, the device sensitivity image is a copy of the host
+		//  one, no need to transfer it back
+		const Image* s_img = getSensitivityImage(0);
+		ASSERT(s_img != nullptr);
+		generateHUpdateSensScaling(*W_img, *s_img);
+	}
+	else
+	{
+		const ImageDevice* s_imgDevice = mpd_sensImageBuffer.get();
+		ASSERT(s_imgDevice != nullptr);
 
-	// copy to host
-	auto s_img = std::make_unique<ImageOwned>(s_imgDevice->getParams());
-	s_img->allocate();
-	s_imgDevice->transferToHostMemory(s_img.get(), true);
+		// copy to host
+		auto s_img = std::make_unique<ImageOwned>(s_imgDevice->getParams());
+		s_img->allocate();
+		s_imgDevice->transferToHostMemory(s_img.get(), true);
 
-	generateHUpdateSensScaling(*W_img, *s_img);
+		generateHUpdateSensScaling(*W_img, *s_img);
+	}
 }
 
 void LREM_GPU::sync_cWUpdateDeviceToHost()

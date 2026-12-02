@@ -22,9 +22,11 @@
  *
  * Time window:
  *  "time_start" and "time_stop" are the input format's own options (formats
- *  LM, LM-DOI, NX, ...): the events are filtered at load time. The frames are
- *  then anchored to the first loaded event, and their number is
- *  (time_stop - time_start) / time_step.
+ *  LM, LM-DOI, NX, ...): the events are filtered at load time. There are
+ *  (time_stop - time_start) / time_step frames. They start at time_start
+ *  when the first loaded event is in [time_start, time_stop[ (timestamps in
+ *  the same time reference, e.g. LM), and at the first loaded event
+ *  otherwise (e.g. absolute timestamps).
  *
  * Output:
  *  <out>_frame<NNN>.bin: one sinogram per frame
@@ -165,9 +167,8 @@ int main(int argc, char** argv)
 		//  events at load time. They are read after parsing.
 		registry.registerArgument(
 		    "time_step",
-		    "Frame duration in ms. The frames start at the first loaded event "
-		    "and cover [time_start, time_stop[ (input format options; "
-		    "time_stop is required)",
+		    "Frame duration in ms. The frames cover [time_start, time_stop[ "
+		    "(input format options; time_stop is required)",
 		    false, io::TypeOfArgument::INT, 1000, framingGroup);
 
 		registry.registerArgument("num_axial", "Number of axial bins", false,
@@ -311,9 +312,17 @@ int main(int argc, char** argv)
 		}
 		std::cout << "  " << numEvents << " events" << std::endl;
 
-		// Frames are anchored to the first loaded event (the timestamps of
-		//  some formats are absolute). Events are assumed to be sorted in time.
-		const timestamp_t t0 = lm->getTimestamp(0);
+		// Frames start at time_start if the timestamps are in the same time
+		//  reference as the window, and at the first loaded event otherwise
+		//  (e.g. absolute timestamps). Events are assumed to be sorted in time.
+		const timestamp_t firstTimestamp = lm->getTimestamp(0);
+		const bool startAtTimeStart = formatAppliesWindow &&
+		                              firstTimestamp >= timeStart &&
+		                              firstTimestamp < timeStop;
+		const timestamp_t t0 = startAtTimeStart ? timeStart : firstTimestamp;
+		std::cout << "Frames start at "
+		          << (startAtTimeStart ? "time_start" : "the first event")
+		          << " (timestamp " << t0 << " ms)" << std::endl;
 
 		std::cout << "Allocating per-thread sinograms..." << std::endl;
 		std::vector<std::vector<float>> threadSinograms(

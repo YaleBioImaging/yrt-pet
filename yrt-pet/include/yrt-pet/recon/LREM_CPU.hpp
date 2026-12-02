@@ -22,6 +22,7 @@ public:
 	std::unique_ptr<Image>
 	    reconstructAlternating(int numWIterations, int numHSubsets,
 	                           int numHIterations, int numWSubsets,
+	                           int hStartIteration, int hUpdateInterval,
 	                           const std::string& out_fname) override;
 
 	void prepareBuffersForRecon() override;

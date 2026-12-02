@@ -398,6 +398,83 @@ def test_uhr2d_shepp_logan_lrem_alternating(osem_lr_H_data, use_gpu,
         rtol=rtol, threshold=1e-5)
 
 
+@pytest.mark.parametrize("use_gpu", [True, False])
+@pytest.mark.parametrize("h_start_iteration,h_update_interval",
+                         [(2, 1), (1, 2), (4, 1)])
+def test_uhr2d_shepp_logan_lrem_alternating_h_schedule(
+        osem_lr_H_data, use_gpu, h_start_iteration, h_update_interval):
+    """
+    With an H schedule, reconstructAlternating must give the same W and H as
+    the Python loop running the H updates only on the scheduled outer
+    iterations (numbered from 1).
+    """
+    d = osem_lr_H_data
+    num_w_subsets, num_h_subsets = 2, 6
+    num_w_iter, num_h_iter, num_outer_iter = 1, 1, 3
+    H_start = np.copy(d["Hinit_np"])
+    scheduled = [k for k in range(1, num_outer_iter + 1)
+                 if k >= h_start_iteration and
+                 (k - h_start_iteration) % h_update_interval == 0]
+
+    # Sensitivity image
+    osem_sens = _make_lrem_alternating(d, use_gpu, np.copy(H_start))
+    [sens_img] = osem_sens.generateSensitivityImages()
+
+    # Reference: Python alternation loop with the H schedule
+    H_ref = np.copy(H_start)
+    W_ref = d["Winit"]
+    for k in range(1, num_outer_iter + 1):
+        osem = _make_lrem_alternating(d, use_gpu, H_ref, sens_img)
+        osem.setInitialEstimate(W_ref)
+        osem.setUpdateH(False)
+        osem.num_OSEM_subsets = num_w_subsets
+        osem.num_MLEM_iterations = num_w_iter
+        W_ref = osem.reconstruct()
+        if k in scheduled:
+            osem = _make_lrem_alternating(d, use_gpu, H_ref, sens_img)
+            osem.setInitialEstimate(W_ref)
+            osem.setUpdateH(True)
+            osem.num_OSEM_subsets = num_h_subsets
+            osem.num_MLEM_iterations = num_h_iter
+            W_ref = osem.reconstruct()
+
+    # Single call
+    H_new = np.copy(H_start)
+    osem = _make_lrem_alternating(d, use_gpu, H_new, sens_img)
+    osem.setInitialEstimate(d["Winit"])
+    osem.num_MLEM_iterations = num_outer_iter
+    W_new = osem.reconstructAlternating(num_w_iterations=num_w_iter,
+                                        num_h_subsets=num_h_subsets,
+                                        num_h_iterations=num_h_iter,
+                                        num_w_subsets=num_w_subsets,
+                                        h_start_iteration=h_start_iteration,
+                                        h_update_interval=h_update_interval)
+
+    rtol = 2e-3 if use_gpu else 1e-3
+    if scheduled:
+        assert not np.allclose(H_new, H_start)
+    else:
+        # H never updated
+        np.testing.assert_array_equal(H_new, H_start)
+    np.testing.assert_allclose(H_new, H_ref, rtol=rtol, atol=1e-6)
+    _helper.assert_allclose_with_threshold(
+        np.array(W_new, copy=True), np.array(W_ref, copy=True), atol=0,
+        rtol=rtol, threshold=1e-5)
+
+
+@pytest.mark.parametrize("schedule", [{"h_start_iteration": 0},
+                                      {"h_update_interval": 0}])
+def test_uhr2d_shepp_logan_lrem_alternating_h_schedule_invalid(
+        osem_lr_H_data, schedule):
+    d = osem_lr_H_data
+    osem = _make_lrem_alternating(d, True, np.copy(d["Hinit_np"]))
+    [sens_img] = osem.generateSensitivityImages()
+    osem.setSensitivityImages([sens_img])
+    with pytest.raises(Exception):
+        osem.reconstructAlternating(num_w_iterations=1, num_h_subsets=2,
+                                    num_h_iterations=1, **schedule)
+
+
 def test_uhr2d_shepp_logan_lrem_alternating_subsets_conflict(
         osem_lr_H_data):
     d = osem_lr_H_data

@@ -29,12 +29,18 @@ public:
 	// Alternating W/H reconstruction in a single call (List-Mode only).
 	//  Every outer iteration (num_MLEM_iterations of them) does:
 	//   - numWIterations iterations of W updates with numWSubsets subsets
-	//   - numHIterations iterations of H updates with numHSubsets subsets
+	//   - numHIterations iterations of H updates with numHSubsets subsets,
+	//     only on the outer iterations given by the H schedule below
 	//  If numWSubsets is negative, num_OSEM_subsets is used.
+	//  H schedule (outer iterations numbered from 1, as printed and saved):
+	//   H is updated on outer iteration k if k >= hStartIteration and
+	//   (k - hStartIteration) is a multiple of hUpdateInterval. With
+	//   hStartIteration = hUpdateInterval = 1, H is updated every time.
 	//  H is updated in place (in the bound HBasis), W is returned.
 	virtual std::unique_ptr<Image>
 	    reconstructAlternating(int numWIterations, int numHSubsets,
 	                           int numHIterations, int numWSubsets,
+	                           int hStartIteration, int hUpdateInterval,
 	                           const std::string& out_fname) = 0;
 
 	virtual ProjectorParams& getProjectorParams() = 0;
@@ -56,7 +62,12 @@ protected:
 	//  argument provided and the value of num_OSEM_subsets
 	static int resolveNumWSubsets(int numWSubsets, int numOSEMSubsets);
 	void checkAlternatingReconArgs(int numWIterations, int numHSubsets,
-	                               int numHIterations, int numWSubsets);
+	                               int numHIterations, int numWSubsets,
+	                               int hStartIteration, int hUpdateInterval,
+	                               int numOuterIterations);
+	// Whether H is updated on the outer iteration "iter" (numbered from 0)
+	static bool isHUpdateIteration(int iter, int hStartIteration,
+	                               int hUpdateInterval);
 
 	void resetSensScaling();
 	void applyHUpdate();

@@ -31,14 +31,17 @@ void py_setup_lrem(py::module& m)
 	c.def(
 	    "reconstructAlternating",
 	    [](LREM& self, int numWIterations, int numHSubsets, int numHIterations,
-	       std::optional<int> numWSubsets, const std::string& out_fname)
+	       std::optional<int> numWSubsets, const std::string& out_fname,
+	       int hStartIteration, int hUpdateInterval)
 	    {
 		    return self.reconstructAlternating(
 		        numWIterations, numHSubsets, numHIterations,
-		        numWSubsets.has_value() ? numWSubsets.value() : -1, out_fname);
+		        numWSubsets.has_value() ? numWSubsets.value() : -1,
+		        hStartIteration, hUpdateInterval, out_fname);
 	    },
 	    "num_w_iterations"_a, "num_h_subsets"_a, "num_h_iterations"_a,
-	    "num_w_subsets"_a = py::none(), "out_fname"_a = "");
+	    "num_w_subsets"_a = py::none(), "out_fname"_a = "",
+	    "h_start_iteration"_a = 1, "h_update_interval"_a = 1);
 
 	c.def(
 	    "setHBasisFromNumpy",
@@ -323,7 +326,9 @@ int LREM::resolveNumWSubsets(int numWSubsets, int numOSEMSubsets)
 }
 
 void LREM::checkAlternatingReconArgs(int numWIterations, int numHSubsets,
-                                     int numHIterations, int numWSubsets)
+                                     int numHIterations, int numWSubsets,
+                                     int hStartIteration, int hUpdateInterval,
+                                     int numOuterIterations)
 {
 	ASSERT_MSG(isLowRank(), "Alternating reconstruction requires the "
 	                        "Low-Rank updater");
@@ -335,6 +340,22 @@ void LREM::checkAlternatingReconArgs(int numWIterations, int numHSubsets,
 	ASSERT_MSG(numHSubsets > 0, "Number of H subsets must be larger than 0");
 	ASSERT_MSG(numHIterations > 0,
 	           "Number of H iterations must be larger than 0");
+	ASSERT_MSG(hStartIteration >= 1,
+	           "The first H-update iteration must be at least 1 (outer "
+	           "iterations are numbered from 1)");
+	ASSERT_MSG(hUpdateInterval >= 1,
+	           "The H-update interval must be larger than 0");
+	ASSERT_MSG_WARNING(hStartIteration <= numOuterIterations,
+	                   "The first H-update iteration is after the last outer "
+	                   "iteration: H is never updated");
+}
+
+bool LREM::isHUpdateIteration(int iter, int hStartIteration,
+                              int hUpdateInterval)
+{
+	const int outerIteration = iter + 1;
+	return outerIteration >= hStartIteration &&
+	       (outerIteration - hStartIteration) % hUpdateInterval == 0;
 }
 
 void LREM::allocateHBasisTmpBuffer()

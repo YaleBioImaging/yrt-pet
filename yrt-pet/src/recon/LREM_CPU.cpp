@@ -208,11 +208,12 @@ void LREM_CPU::saveForCurrentIteration()
 
 std::unique_ptr<Image> LREM_CPU::reconstructAlternating(
     int numWIterations, int numHSubsets, int numHIterations, int numWSubsets,
-    const std::string& out_fname)
+    int hStartIteration, int hUpdateInterval, const std::string& out_fname)
 {
 	numWSubsets = resolveNumWSubsets(numWSubsets, num_OSEM_subsets);
 	checkAlternatingReconArgs(numWIterations, numHSubsets, numHIterations,
-	                          numWSubsets);
+	                          numWSubsets, hStartIteration, hUpdateInterval,
+	                          num_MLEM_iterations);
 	ASSERT_MSG(getDataInput() != nullptr, "Data input unspecified");
 	ASSERT_MSG(usingListModeInput,
 	           "Alternating reconstruction is only supported in List-Mode");
@@ -234,18 +235,22 @@ std::unique_ptr<Image> LREM_CPU::reconstructAlternating(
 	    static_cast<float>(numWSubsets) / static_cast<float>(numHSubsets);
 	const int numDigitsInFilename = util::numberOfDigits(num_MLEM_iterations);
 
+	// The W-update phase has to be prepared again only after an H-update
+	//  phase. For the first iteration, initializeForRecon already prepared it
+	bool needWPhasePrep = false;
+
 	for (int iter = 0; iter < num_MLEM_iterations; iter++)
 	{
 		setCurrentMLEMIteration(iter);
 		std::cout << "Alternating iteration " << iter + 1 << "/"
 		          << num_MLEM_iterations << "..." << std::endl;
 
-		// W-update phase. For the first iteration, initializeForRecon already
-		//  prepared it
-		if (iter > 0)
+		// W-update phase
+		if (needWPhasePrep)
 		{
 			setNumSubsetsForPhase(numWSubsets);
 			prepareWUpdatePhase();
+			needWPhasePrep = false;
 		}
 		for (int wIter = 0; wIter < numWIterations; wIter++)
 		{
@@ -255,17 +260,25 @@ std::unique_ptr<Image> LREM_CPU::reconstructAlternating(
 			completeMLEMIteration();
 		}
 
-		// H-update phase
-		setNumSubsetsForPhase(numHSubsets);
-		prepareHUpdatePhase(hSensScale);
-		for (int hIter = 0; hIter < numHIterations; hIter++)
+		// H-update phase, on the scheduled outer iterations only
+		if (isHUpdateIteration(iter, hStartIteration, hUpdateInterval))
 		{
-			std::cout << "H-update iteration " << hIter + 1 << "/"
-			          << numHIterations << "..." << std::endl;
-			iterate();
-			completeMLEMIteration();
+			setNumSubsetsForPhase(numHSubsets);
+			prepareHUpdatePhase(hSensScale);
+			for (int hIter = 0; hIter < numHIterations; hIter++)
+			{
+				std::cout << "H-update iteration " << hIter + 1 << "/"
+				          << numHIterations << "..." << std::endl;
+				iterate();
+				completeMLEMIteration();
+			}
+			leaveHUpdatePhase();
+			needWPhasePrep = true;
 		}
-		leaveHUpdatePhase();
+		else
+		{
+			std::cout << "H-update skipped (H schedule)" << std::endl;
+		}
 
 		if (saveIterRanges.isIn(iter + 1))
 		{

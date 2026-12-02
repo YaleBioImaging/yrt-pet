@@ -20,13 +20,20 @@
  * detector-efficiency pattern is visible. It is constant over time, so it
  * only affects the spatial factor of an NMF, not H.
  *
- * Time window:
- *  "time_start" and "time_stop" are the input format's own options (formats
- *  LM, LM-DOI, NX, ...): the events are filtered at load time. There are
- *  (time_stop - time_start) / time_step frames. They start at time_start
- *  when the first loaded event is in [time_start, time_stop[ (timestamps in
- *  the same time reference, e.g. LM), and at the first loaded event
- *  otherwise (e.g. absolute timestamps).
+ * Framing (one of the two, never both):
+ *  - "--dyn": dynamic framing file, the same as for yrtpet_reconstruct (one
+ *    timestamp in ms per line, n + 1 boundaries for n contiguous frames).
+ *    Each event gets its frame from the list-mode format, exactly as in the
+ *    reconstruction. Only [first, last[ boundary is loaded when the format
+ *    has the "time_start" and "time_stop" options, as these use the same
+ *    time reference as the dynamic framing of the format.
+ *    "--time_start", "--time_stop" and "--time_step" are then not allowed.
+ *  - Regular frames: "time_start" and "time_stop" are the input format's own
+ *    options (formats LM, LM-DOI, NX, ...): the events are filtered at load
+ *    time. There are (time_stop - time_start) / time_step frames. They start
+ *    at time_start when the first loaded event is in [time_start, time_stop[
+ *    (timestamps in the same time reference, e.g. LM), and at the first
+ *    loaded event otherwise (e.g. absolute timestamps).
  *
  * Output:
  *  <out>_frame<NNN>.bin: one sinogram per frame
@@ -37,6 +44,7 @@
 #include "../PluginOptionsHelper.hpp"
 #include "yrt-pet/datastruct/IO.hpp"
 #include "yrt-pet/datastruct/PluginFramework.hpp"
+#include "yrt-pet/datastruct/projection/DynamicFraming.hpp"
 #include "yrt-pet/datastruct/projection/ListMode.hpp"
 #include "yrt-pet/datastruct/scanner/Scanner.hpp"
 #include "yrt-pet/geometry/Constants.hpp"
@@ -53,6 +61,7 @@
 #include <cxxopts.hpp>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -166,10 +175,18 @@ int main(int argc, char** argv)
 		//  options of the input formats (registered below), which filter the
 		//  events at load time. They are read after parsing.
 		registry.registerArgument(
+		    "dyn",
+		    "Dynamic framing file (as for yrtpet_reconstruct: one timestamp "
+		    "in ms per line, n + 1 boundaries for n frames). Not allowed with "
+		    "time_start, time_stop and time_step",
+		    false, io::TypeOfArgument::STRING, "", framingGroup);
+		// No default value, to know whether it was given
+		registry.registerArgument(
 		    "time_step",
-		    "Frame duration in ms. The frames cover [time_start, time_stop[ "
-		    "(input format options; time_stop is required)",
-		    false, io::TypeOfArgument::INT, 1000, framingGroup);
+		    "Frame duration in ms for regular frames covering "
+		    "[time_start, time_stop[ (input format options). Required, with "
+		    "time_stop, when dyn is not given",
+		    false, io::TypeOfArgument::INT, framingGroup);
 
 		registry.registerArgument("num_axial", "Number of axial bins", false,
 		                          io::TypeOfArgument::INT, 20, sinoGroup);
@@ -211,34 +228,19 @@ int main(int argc, char** argv)
 		const auto input_format = config.getValue<std::string>("format");
 		const auto out_prefix = config.getValue<std::string>("out");
 		const int numThreadsArg = config.getValue<int>("num_threads");
-		const int timeStepArg = config.getValue<int>("time_step");
+		const auto dynamicFraming_fname = config.getValue<std::string>("dyn");
 		const int numAxialArg = config.getValue<int>("num_axial");
 		const int numAnglesArg = config.getValue<int>("num_angles");
 		const int numRadialArg = config.getValue<int>("num_radial");
 
 		const io::OptionsResult& allArgs = config.getAllArguments();
-		const int timeStartArg =
-		    getOptionalInt(allArgs, "time_start").value_or(0);
+		const std::optional<int> timeStartArg =
+		    getOptionalInt(allArgs, "time_start");
 		const std::optional<int> timeStopArg =
 		    getOptionalInt(allArgs, "time_stop");
+		const std::optional<int> timeStepArg =
+		    getOptionalInt(allArgs, "time_step");
 
-		if (!timeStopArg.has_value())
-		{
-			throw std::invalid_argument("--time_stop is required");
-		}
-		if (timeStartArg < 0)
-		{
-			throw std::invalid_argument("--time_start must be non-negative");
-		}
-		if (timeStopArg.value() <= timeStartArg)
-		{
-			throw std::invalid_argument(
-			    "--time_stop must be greater than --time_start");
-		}
-		if (timeStepArg <= 0)
-		{
-			throw std::invalid_argument("--time_step must be positive");
-		}
 		if (numAxialArg <= 0 || numAnglesArg <= 0 || numRadialArg <= 0)
 		{
 			throw std::invalid_argument(
@@ -248,21 +250,76 @@ int main(int argc, char** argv)
 		const bool formatAppliesWindow =
 		    formatHasOption(input_format, "time_start") &&
 		    formatHasOption(input_format, "time_stop");
-		ASSERT_MSG_WARNING(formatAppliesWindow,
-		                   "The input format does not use time_start and "
-		                   "time_stop: all the events are loaded and the "
-		                   "frames start at the first event of the file");
 
-		const timestamp_t timeStart = static_cast<timestamp_t>(timeStartArg);
-		const timestamp_t timeStop =
-		    static_cast<timestamp_t>(timeStopArg.value());
-		const timestamp_t timeStep = static_cast<timestamp_t>(timeStepArg);
-		const size_t numFrames =
-		    static_cast<size_t>((timeStop - timeStart) / timeStep);
-		if (numFrames == 0)
+		// Framing: either a dynamic framing file or regular frames, never both
+		const bool useDynFraming = !dynamicFraming_fname.empty();
+		std::shared_ptr<DynamicFraming> dynamicFraming;
+		timestamp_t timeStart;
+		timestamp_t timeStop;
+		timestamp_t timeStep = 0;  // Only for regular frames
+		size_t numFrames;
+		if (useDynFraming)
 		{
-			throw std::invalid_argument(
-			    "--time_step is longer than the time window");
+			if (timeStartArg.has_value() || timeStopArg.has_value() ||
+			    timeStepArg.has_value())
+			{
+				throw std::invalid_argument(
+				    "--dyn cannot be combined with --time_start, --time_stop "
+				    "or --time_step");
+			}
+			dynamicFraming =
+			    std::make_shared<DynamicFraming>(dynamicFraming_fname);
+			if (!dynamicFraming->isValid())
+			{
+				throw std::invalid_argument(
+				    "The dynamic framing file " + dynamicFraming_fname +
+				    " must contain at least two strictly increasing "
+				    "timestamps");
+			}
+			numFrames = dynamicFraming->getNumFrames();
+			timeStart = dynamicFraming->getStartingTimestamp(0);
+			timeStop = dynamicFraming->getLastTimestamp();
+			ASSERT_MSG_WARNING(formatAppliesWindow,
+			                   "The input format does not use time_start and "
+			                   "time_stop: all the events are loaded");
+		}
+		else
+		{
+			if (!timeStopArg.has_value() || !timeStepArg.has_value())
+			{
+				throw std::invalid_argument(
+				    "--time_stop and --time_step are required when --dyn is "
+				    "not given");
+			}
+			const int timeStartValue = timeStartArg.value_or(0);
+			if (timeStartValue < 0)
+			{
+				throw std::invalid_argument(
+				    "--time_start must be non-negative");
+			}
+			if (timeStopArg.value() <= timeStartValue)
+			{
+				throw std::invalid_argument(
+				    "--time_stop must be greater than --time_start");
+			}
+			if (timeStepArg.value() <= 0)
+			{
+				throw std::invalid_argument("--time_step must be positive");
+			}
+			ASSERT_MSG_WARNING(formatAppliesWindow,
+			                   "The input format does not use time_start and "
+			                   "time_stop: all the events are loaded and the "
+			                   "frames start at the first event of the file");
+
+			timeStart = static_cast<timestamp_t>(timeStartValue);
+			timeStop = static_cast<timestamp_t>(timeStopArg.value());
+			timeStep = static_cast<timestamp_t>(timeStepArg.value());
+			numFrames = static_cast<size_t>((timeStop - timeStart) / timeStep);
+			if (numFrames == 0)
+			{
+				throw std::invalid_argument(
+				    "--time_step is longer than the time window");
+			}
 		}
 
 		const size_t numAxial = static_cast<size_t>(numAxialArg);
@@ -276,8 +333,15 @@ int main(int argc, char** argv)
 		    std::min(globals::getNumThreads(), MaxNumThreads);
 
 		std::cout << "Time window: [" << timeStart << ", " << timeStop
-		          << "[ ms, " << numFrames << " frames of " << timeStep << " ms"
-		          << std::endl;
+		          << "[ ms, " << numFrames << " frames ";
+		if (useDynFraming)
+		{
+			std::cout << "from " << dynamicFraming_fname << std::endl;
+		}
+		else
+		{
+			std::cout << "of " << timeStep << " ms" << std::endl;
+		}
 		std::cout << "Sinogram shape: [" << numAxial << " axial x " << numAngles
 		          << " angles x " << numRadial << " radial]" << std::endl;
 		std::cout << "Memory needed: "
@@ -296,12 +360,23 @@ int main(int argc, char** argv)
 		const float angleStep = PI_FLT / static_cast<float>(numAngles);
 		const float radialStep = 2.0f * radius / static_cast<float>(numRadial);
 
+		// With a dynamic framing, only load [first, last[ boundary. The
+		//  "time_start" and "time_stop" options of a format use the same time
+		//  reference as its dynamic framing (e.g. relative to the first time
+		//  tag for NX)
+		io::OptionsResult loadArgs = allArgs;
+		if (useDynFraming && formatAppliesWindow)
+		{
+			loadArgs["time_start"] = static_cast<int>(timeStart);
+			loadArgs["time_stop"] = static_cast<int>(timeStop);
+		}
+
 		// Load input list-mode
 		std::cout << "Reading input data..." << std::endl;
 		const std::unique_ptr<ProjectionData> dataInput =
 		    io::openProjectionData(input_fname, input_format, *scanner,
-			                       allArgs);
-		const auto* lm = dynamic_cast<const ListMode*>(dataInput.get());
+			                       loadArgs);
+		auto* lm = dynamic_cast<ListMode*>(dataInput.get());
 		ASSERT_MSG(lm != nullptr, "The input file seems to not be list-mode");
 
 		const size_t numEvents = lm->count();
@@ -312,17 +387,28 @@ int main(int argc, char** argv)
 		}
 		std::cout << "  " << numEvents << " events" << std::endl;
 
-		// Frames start at time_start if the timestamps are in the same time
-		//  reference as the window, and at the first loaded event otherwise
-		//  (e.g. absolute timestamps). Events are assumed to be sorted in time.
-		const timestamp_t firstTimestamp = lm->getTimestamp(0);
-		const bool startAtTimeStart = formatAppliesWindow &&
-		                              firstTimestamp >= timeStart &&
-		                              firstTimestamp < timeStop;
-		const timestamp_t t0 = startAtTimeStart ? timeStart : firstTimestamp;
-		std::cout << "Frames start at "
-		          << (startAtTimeStart ? "time_start" : "the first event")
-		          << " (timestamp " << t0 << " ms)" << std::endl;
+		timestamp_t t0 = timeStart;  // Only for regular frames
+		if (useDynFraming)
+		{
+			// Frame of each event, given by the format (as in the
+			//  reconstruction). Events outside the framing get -1.
+			lm->addDynamicFraming(dynamicFraming);
+		}
+		else
+		{
+			// Frames start at time_start if the timestamps are in the same
+			//  time reference as the window, and at the first loaded event
+			//  otherwise (e.g. absolute timestamps). Events are assumed to be
+			//  sorted in time.
+			const timestamp_t firstTimestamp = lm->getTimestamp(0);
+			const bool startAtTimeStart = formatAppliesWindow &&
+			                              firstTimestamp >= timeStart &&
+			                              firstTimestamp < timeStop;
+			t0 = startAtTimeStart ? timeStart : firstTimestamp;
+			std::cout << "Frames start at "
+			          << (startAtTimeStart ? "time_start" : "the first event")
+			          << " (timestamp " << t0 << " ms)" << std::endl;
+		}
 
 		std::cout << "Allocating per-thread sinograms..." << std::endl;
 		std::vector<std::vector<float>> threadSinograms(
@@ -332,19 +418,33 @@ int main(int argc, char** argv)
 		util::ProgressDisplayMultiThread progressBar(numThreads, numEvents, 5);
 		util::parallelForChunked(
 		    numEvents, numThreads,
-		    [lm, t0, timeStep, numFrames, sinoSize, numAxial, numAngles,
-			 numRadial, axialFOV, radius, axialStep, angleStep, radialStep,
-			 &threadSinograms, &progressBar](size_t evId, int tid)
+		    [lm, useDynFraming, t0, timeStep, numFrames, sinoSize, numAxial,
+			 numAngles, numRadial, axialFOV, radius, axialStep, angleStep,
+			 radialStep, &threadSinograms, &progressBar](size_t evId, int tid)
 		    {
 			    progressBar.incrementProgress(tid);
 
-			    // Unsorted events before t0 wrap around and are skipped too
-			    const timestamp_t relTimestamp = lm->getTimestamp(evId) - t0;
-			    const size_t frame =
-			        static_cast<size_t>(relTimestamp / timeStep);
-			    if (frame >= numFrames)
+			    size_t frame;
+			    if (useDynFraming)
 			    {
-				    return;
+				    const frame_t dynFrame = lm->getDynamicFrame(evId);
+				    if (dynFrame < 0)
+				    {
+					    return;
+				    }
+				    frame = static_cast<size_t>(dynFrame);
+			    }
+			    else
+			    {
+				    // Unsorted events before t0 wrap around and are skipped
+				    //  too
+				    const timestamp_t relTimestamp =
+				        lm->getTimestamp(evId) - t0;
+				    frame = static_cast<size_t>(relTimestamp / timeStep);
+				    if (frame >= numFrames)
+				    {
+					    return;
+				    }
 			    }
 
 			    float phi, s, zMid;
@@ -395,10 +495,15 @@ int main(int argc, char** argv)
 		             << "num_axial " << numAxial << "\n"
 		             << "num_angles " << numAngles << "\n"
 		             << "num_radial " << numRadial << "\n"
+		             << "framing " << (useDynFraming ? "file" : "regular")
+		             << "\n"
 		             << "time_start " << timeStart << "\n"
-		             << "time_stop " << timeStop << "\n"
-		             << "time_step " << timeStep << "\n"
-		             << "coordinates parallel_beam\n"
+		             << "time_stop " << timeStop << "\n";
+		if (!useDynFraming)
+		{
+			geometryFile << "time_step " << timeStep << "\n";
+		}
+		geometryFile << "coordinates parallel_beam\n"
 		             << "axial_fov " << axialFOV << "\n"
 		             << "angle_min 0\n"
 		             << "angle_max " << PI_FLT << "\n"
@@ -439,9 +544,22 @@ int main(int argc, char** argv)
 				                              frame * sinoSize),
 			    static_cast<std::streamsize>(sinoSize * sizeof(float)));
 
-			const timestamp_t frameStart = timeStart + frame * timeStep;
-			manifestFile << frame_fname << " " << frameStart << " "
-			             << frameStart + timeStep << "\n";
+			timestamp_t frameStart;
+			timestamp_t frameStop;
+			if (useDynFraming)
+			{
+				frameStart = dynamicFraming->getStartingTimestamp(
+				    static_cast<frame_t>(frame));
+				frameStop = dynamicFraming->getStoppingTimestamp(
+				    static_cast<frame_t>(frame));
+			}
+			else
+			{
+				frameStart = timeStart + frame * timeStep;
+				frameStop = frameStart + timeStep;
+			}
+			manifestFile << frame_fname << " " << frameStart << " " << frameStop
+			             << "\n";
 		}
 		manifestFile.flush();
 

@@ -485,3 +485,187 @@ def test_uhr2d_shepp_logan_lrem_alternating_subsets_conflict(
     with pytest.raises(Exception):
         osem.reconstructAlternating(num_w_iterations=1, num_h_subsets=4,
                                     num_h_iterations=1, num_w_subsets=2)
+
+
+# %% Single-traversal H-update (GPU)
+#  The single-traversal H-update (LREM_GPU::setUseSingleTraversalHUpdate) must
+#  give the same H as the projector updater path (forward + backward
+#  traversal). Both accumulate in double with atomics in a different order, so
+#  only rounding differences are expected
+
+
+SINGLE_TRAVERSAL_RTOL = 1e-4
+
+
+def _make_image(img_params, img_np):
+    img = yrt.ImageOwned(img_params)
+    img.allocate()
+    np.array(img, copy=False)[:] = img_np
+    return img
+
+
+def _write_image_psf_2d(fname, sigma_voxels=1.5, kernel_size=7):
+    # Separable Gaussian kernel in x and y, identity in z (the UHR2D image
+    #  has a single slice). Rows: kernel x, kernel y, kernel z, kernel sizes
+    x = np.arange(kernel_size) - kernel_size // 2
+    kernel_xy = np.exp(-0.5 * (x / sigma_voxels) ** 2)
+    kernel_xy /= kernel_xy.sum()
+    kernel_z = np.zeros(kernel_size)
+    kernel_z[0] = 1.0
+    sizes = np.zeros(kernel_size)
+    sizes[:3] = [kernel_size, kernel_size, 1]
+    np.savetxt(fname, np.stack([kernel_xy, kernel_xy, kernel_z, sizes]),
+               delimiter=",")
+
+
+def _run_gpu_lrem_updateh(scanner, img_params, dataset, W_img, H_np,
+                          sens_img, num_subsets, num_iterations,
+                          use_single_traversal, num_rays=1, use_psf=False):
+    osem = yrt.createOSEM(scanner, use_gpu=True, is_low_rank=True)
+    osem.setImageParams(img_params)
+    osem.setProjectorUpdaterType(yrt.UpdaterType.LR)
+    osem.setHBasisFromNumpy(H_np)
+    osem.setUpdateH(True)
+    osem.setInitialEstimate(W_img)
+    osem.setNumRays(num_rays)
+    if use_psf:
+        psf_fname = os.path.join(fold_out, "image_psf_2d_single_traversal.csv")
+        _write_image_psf_2d(psf_fname)
+        osem.addImagePSF(psf_fname)
+    osem.num_MLEM_iterations = num_iterations
+    osem.num_OSEM_subsets = num_subsets
+    osem.setDataInput(dataset)
+    osem.setUseSingleTraversalHUpdate(use_single_traversal)
+    assert osem.getUseSingleTraversalHUpdate() == use_single_traversal
+    # The sensitivity image is scaled in place by 1/num_subsets in list-mode,
+    #  so every reconstruction gets its own copy
+    sens_copy = _make_image(sens_img.getParams(),
+                            np.array(sens_img, copy=False))
+    osem.setSensitivityImages([sens_copy])
+    _sens_copies_keep_alive.append(sens_copy)
+    out_W = osem.reconstruct()
+    return np.array(out_W, copy=True)
+
+
+def _compare_h_update_paths(scanner, img_params, dataset, W_img, H_start,
+                            num_subsets, num_iterations, **kwargs):
+    osem_sens = yrt.createOSEM(scanner, use_gpu=True, is_low_rank=True)
+    osem_sens.setImageParams(img_params)
+    osem_sens.setProjectorUpdaterType(yrt.UpdaterType.LR)
+    osem_sens.setHBasisFromNumpy(np.copy(H_start))
+    osem_sens.setDataInput(dataset)
+    [sens_img] = osem_sens.generateSensitivityImages()
+
+    W_start_np = np.array(W_img, copy=True)
+    results = {}
+    for use_single_traversal in (False, True):
+        H_np = np.copy(H_start)
+        out_W_np = _run_gpu_lrem_updateh(
+            scanner, img_params, dataset, W_img, H_np, sens_img,
+            num_subsets, num_iterations, use_single_traversal, **kwargs)
+        # W must be unchanged after an H-only update
+        np.testing.assert_allclose(out_W_np, W_start_np, rtol=1e-6)
+        results[use_single_traversal] = H_np
+
+    H_updater = results[False]
+    H_single = results[True]
+    assert not np.allclose(H_single, H_start)
+    np.testing.assert_allclose(H_single, H_updater,
+                               rtol=SINGLE_TRAVERSAL_RTOL,
+                               atol=1e-6 * np.abs(H_updater).max())
+
+
+@pytest.mark.parametrize("num_subsets,num_iterations,num_rays,use_psf",
+                         [(1, 1, 1, False), (10, 2, 1, False),
+                          (1, 1, 3, False), (3, 1, 1, True)])
+def test_uhr2d_shepp_logan_lrem_updateh_single_traversal(
+        osem_lr_H_data, num_subsets, num_iterations, num_rays, use_psf):
+    d = osem_lr_H_data
+    _compare_h_update_paths(d["scanner"], d["img_params"], d["dataset"],
+                            d["Winit"], d["Hinit_np"], num_subsets,
+                            num_iterations, num_rays=num_rays,
+                            use_psf=use_psf)
+
+
+def test_uhr2d_shepp_logan_lrem_updateh_single_traversal_reference(
+        osem_lr_H_data):
+    """
+    The single-traversal GPU H-update must match the CPU reference H
+    """
+    d = osem_lr_H_data
+    osem = yrt.createOSEM(d["scanner"], use_gpu=True, is_low_rank=True)
+    osem.setImageParams(d["img_params"])
+    osem.setProjectorUpdaterType(yrt.UpdaterType.LR)
+    osem.setDataInput(d["dataset"])
+    osem.setHBasisFromNumpy(np.copy(d["Hinit_np"]))
+    [sens_img] = osem.generateSensitivityImages()
+
+    H_np = np.copy(d["Hinit_np"])
+    _run_gpu_lrem_updateh(d["scanner"], d["img_params"], d["dataset"],
+                          d["Winit"], H_np, sens_img, OSEM_NUM_SUBSETS_H,
+                          OSEM_LR_H_NUM_ITER, True)
+    np.testing.assert_allclose(H_np, d["H_ref"], rtol=1e-4)
+
+
+@pytest.mark.parametrize("rank", [2, 12, 20, 21])
+def test_uhr2d_shepp_logan_lrem_updateh_single_traversal_ranks(
+        osem_lr_H_data, rank):
+    """
+    Generic and unrolled LR updaters (ranks 8 to 20 are unrolled), largest
+    supported rank (20), and fallback to the updater path (21)
+    """
+    d = osem_lr_H_data
+    rng = np.random.default_rng(rank)
+    Winit_np = d["Winit_np"]
+    Hinit_np = d["Hinit_np"]
+    rank_init = Hinit_np.shape[0]
+
+    img_params = yrt.ImageParams(d["img_params"])
+    img_params.nt = rank
+    W_np = np.stack([Winit_np[r % rank_init] * (0.5 + rng.random())
+                     for r in range(rank)]).astype(np.float32)
+    H_np = np.stack([Hinit_np[r % rank_init] * (0.5 + rng.random())
+                     for r in range(rank)]).astype(np.float32)
+    W_img = _make_image(img_params, W_np)
+
+    _compare_h_update_paths(d["scanner"], img_params, d["dataset"], W_img,
+                            H_np, 4, 1)
+
+
+@pytest.fixture(scope="module")
+def osem_lr_H_many_frames_data(osem_lr_H_data):
+    """
+    Short frames (1 ms) that do not cover the whole acquisition: events
+    outside of the framing (frame -1), and many frames per warp when
+    using many subsets
+    """
+    d = osem_lr_H_data
+    dataset = yrt.ListModeLUTOwned(
+        d["scanner"], os.path.join(fold_uhr2d, "shepp_logan_dyn.lmDat"))
+    frame_start_ms = 1000
+    frame_stop_ms = 9000
+    frame_timestamps = np.arange(frame_start_ms, frame_stop_ms + 1,
+                                 dtype=np.uint32)
+    dataset.addDynamicFraming(yrt.DynamicFraming(frame_timestamps))
+    num_frames = dataset.getNumDynamicFrames()
+    assert num_frames == frame_stop_ms - frame_start_ms
+
+    # Initial H interpolated (nearest) from the 500 ms frames of Hinit
+    Hinit_np = d["Hinit_np"]
+    original_frame_duration_ms = 500
+    frame_ms = frame_timestamps[:-1]
+    original_frame = np.minimum(frame_ms // original_frame_duration_ms,
+                                Hinit_np.shape[1] - 1)
+    H_np = (Hinit_np[:, original_frame] /
+            original_frame_duration_ms).astype(np.float32)
+    return {"dataset": dataset, "H_np": np.ascontiguousarray(H_np)}
+
+
+@pytest.mark.parametrize("num_subsets", [1, 100])
+def test_uhr2d_shepp_logan_lrem_updateh_single_traversal_many_frames(
+        osem_lr_H_data, osem_lr_H_many_frames_data, num_subsets):
+    d = osem_lr_H_data
+    d_frames = osem_lr_H_many_frames_data
+    _compare_h_update_paths(d["scanner"], d["img_params"],
+                            d_frames["dataset"], d["Winit"],
+                            d_frames["H_np"], num_subsets, 1)

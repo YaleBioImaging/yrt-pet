@@ -104,15 +104,32 @@ __device__ void moveLineToRandomOffset(curandState& state, float3& p1,
 //    Ignored if IsMultiRay == false
 //  randomId: ID to use for curand_init for the multi-ray Siddon. Ignored if
 //    IsMultiRay == false
+//  pp_hValues: (AccumulateRanks only) H column of the event's frame, i.e.
+//    H[r][dynamicFrame] for r in [0, p_rank)
+//  pp_rankAccum: (AccumulateRanks only) Per-rank forward projections
+//    c_r = sum_j a_j * img[r][j], accumulated (must be zero-initialized)
+//  p_rank: (AccumulateRanks only) Rank. Must be at most
+//    ProjectorUpdaterDeviceLR::MaxRankForHAccumulation
+// YD: AccumulateRanks is the low-rank forward projection used by the
+//  single-traversal H-update. "pd_image" holds the rank images (W, or P*W).
+//  "value" receives sum_r H[r][t] * c_r with the same fmaf chain as
+//  ProjectorUpdaterDeviceLR::forwardUpdate (bitwise identical forward), and
+//  the per-rank projections c_r are kept in "pp_rankAccum"
 template <bool IsForward, bool HasTOF, bool IsIncremental, bool IsMultiRay,
-          bool UseUpdater>
+          bool UseUpdater, bool AccumulateRanks = false>
 __device__ void
     projectSiddon(float& value, float* pd_image, UpdaterPointer pd_updater,
                   float3 p1Init, float3 p2Init, float3 n1, float3 n2,
                   frame_t dynamicFrame, const TimeOfFlightHelper* pd_tofHelper,
                   float tofValue, CUScannerParams scannerParams,
-                  CUImageParams imgParams, int numRays, size_t randomId)
+                  CUImageParams imgParams, int numRays, size_t randomId,
+                  const float* pp_hValues = nullptr,
+                  float* pp_rankAccum = nullptr, int p_rank = 0)
 {
+	static_assert(!AccumulateRanks || (IsForward && !UseUpdater),
+	              "Rank accumulation is only for forward projections without "
+	              "updater");
+
 	float localValue = 0.0f;
 
 	if constexpr (!IsForward)
@@ -397,7 +414,29 @@ __device__ void
 
 			if constexpr (IsForward)
 			{
-				if constexpr (UseUpdater)
+				if constexpr (AccumulateRanks)
+				{
+					constexpr int MaxRank =
+					    ProjectorUpdaterDeviceLR::MaxRankForHAccumulation;
+					const float* img_ptr = raw_img_ptr + imageOffset;
+					float lrValue = 0.0f;
+#pragma unroll
+					for (int r = 0; r < MaxRank; ++r)
+					{
+						if (r < p_rank)
+						{
+							const float imgValue =
+							    img_ptr[r * numVoxelsPerFrame];
+							lrValue = fmaf(imgValue, pp_hValues[r], lrValue);
+							pp_rankAccum[r] =
+							    fmaf(weight, imgValue, pp_rankAccum[r]);
+						}
+					}
+					// YD: __fmul_rn prevents the contraction of this product
+					//  with the sum, as in forwardUpdate (virtual call)
+					localValue += __fmul_rn(weight, lrValue);
+				}
+				else if constexpr (UseUpdater)
 				{
 					localValue +=
 					    (*pd_updater)
@@ -440,6 +479,19 @@ __device__ void
 		if constexpr (IsMultiRay)
 		{
 			localValue /= static_cast<float>(numRays);
+			if constexpr (AccumulateRanks)
+			{
+				constexpr int MaxRank =
+				    ProjectorUpdaterDeviceLR::MaxRankForHAccumulation;
+#pragma unroll
+				for (int r = 0; r < MaxRank; ++r)
+				{
+					if (r < p_rank)
+					{
+						pp_rankAccum[r] /= static_cast<float>(numRays);
+					}
+				}
+			}
 		}
 		value = localValue;
 	}

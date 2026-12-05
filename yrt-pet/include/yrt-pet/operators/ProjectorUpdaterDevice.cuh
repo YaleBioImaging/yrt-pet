@@ -129,6 +129,10 @@ public:
 	static constexpr int MaxRankForUnrolled = 20;
 	static constexpr int MinRankForUnrolled = 8;
 	static constexpr int RankStepForUnrolled = 2;
+	// YD: Maximum rank supported by the single-traversal H-update, which keeps
+	//  one accumulator per rank in thread-local memory (see
+	//  computeHNumeratorLR_kernel in LREM_GPU.cu)
+	static constexpr int MaxRankForHAccumulation = 20;
 	__device__ ProjectorUpdaterDeviceLR(float* d_HBasis, double* d_HBasisWrite,
 	                                    int rank, int numFrames, bool updateH)
 	    : mpd_HBasisDevice_ptr(d_HBasis),
@@ -322,6 +326,22 @@ public:
 	UpdaterType getUpdaterType() const { return m_updaterType; }
 
 	UpdaterPointer getUpdaterDevicePointer() { return mpd_updater; }
+
+	// Device pointer to the H basis (rank x T, float)
+	float* getHBasisDevicePointer() const
+	{
+		ASSERT_MSG(mpd_HBasisDeviceArray != nullptr,
+		           "H basis is not allocated on the device");
+		return mpd_HBasisDeviceArray->getDevicePointer();
+	}
+
+	// Device pointer to the H numerator accumulator (rank x T, double)
+	double* getHBasisWriteDevicePointer() const
+	{
+		ASSERT_MSG(mpd_HBasisWriteDeviceArray != nullptr,
+		           "H numerator is not allocated on the device");
+		return mpd_HBasisWriteDeviceArray->getDevicePointer();
+	}
 
 	bool isUpdaterInit() const { return mpd_updater != nullptr; }
 

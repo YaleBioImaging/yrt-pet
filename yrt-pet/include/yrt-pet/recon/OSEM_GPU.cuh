@@ -90,9 +90,24 @@ protected:
 	void precomputeBatchPropsForSensImgGen(int subsetId, int batchId);
 	// Precompute values for batch loading for reconstruction
 	void precomputeBatchPropsForRecon(int subsetId, int batchId);
+	// Precompute values for batch loading for reconstruction, for the bins
+	//  [p_offset, p_offset + p_batchSize[ of the given bin iterator
+	void precomputeBatchPropsForRecon(const BinIterator* pp_binIter,
+	                                  size_t p_offset, size_t p_batchSize);
 	// Transfer projection properties to the device strcture
 	void loadPrecomputedBatchPropsToDevice(int subsetId, int batchId,
 	                                       GPULaunchConfig launchConfig);
+	void loadPrecomputedBatchPropsToDevice(size_t p_batchSize,
+	                                       GPULaunchConfig launchConfig);
+	// (Re-)allocate the host and device batch buffers (bin loader and
+	//  property structure) for the given number of elements
+	void allocateBatchBuffers(size_t p_numElements);
+	// Release the host and device batch buffers
+	void releaseBatchBuffers();
+	// (Re-)allocate only the device batch buffer (property structure) for the
+	//  given number of elements. The host bin loader keeps its size. Batches
+	//  loaded to the device must then not exceed p_numElements
+	void allocateDeviceBatchBuffer(size_t p_numElements);
 	// Add to sensitivity image for the currently-loaded batch
 	void generateSensImageForLoadedBatch(int subsetId, int batchId,
 	                                     GPULaunchConfig launchConfig);

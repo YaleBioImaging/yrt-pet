@@ -461,25 +461,46 @@ void OSEM_GPU::prepareBatchesForCurrentSubsets()
 	if (maxBatchSize > m_allocatedBatchSize)
 	{
 		std::cout << "Re-allocating projection properties..." << std::endl;
-
-		const std::set<ProjectionPropertyType> properties =
-		    getNeededProperties(true);
-		const std::vector<Constraint*> constraints =
-		    getConstraintsAsVectorOfPointers();
-
-		mp_binLoader = nullptr;
-		mpd_propStruct = nullptr;
-
-		mp_binLoader = std::make_unique<BinLoader>(constraints, properties);
-		mpd_propStruct =
-		    std::make_unique<PropStructDevice<ProjectionPropertyType>>(
-		        properties);
-
-		m_allocatedBatchSize = maxBatchSize;
-		mp_binLoader->allocate(m_allocatedBatchSize);  // Host-side buffer
-		mpd_propStruct->allocate(m_allocatedBatchSize,
-		                         {getMainStream(), true});  // Device-side
+		allocateBatchBuffers(maxBatchSize);
 	}
+}
+
+void OSEM_GPU::allocateBatchBuffers(size_t p_numElements)
+{
+	const std::set<ProjectionPropertyType> properties =
+	    getNeededProperties(true);
+	const std::vector<Constraint*> constraints =
+	    getConstraintsAsVectorOfPointers();
+
+	// Release the current buffers first to stay within the memory budget
+	releaseBatchBuffers();
+
+	mp_binLoader = std::make_unique<BinLoader>(constraints, properties);
+	mpd_propStruct =
+	    std::make_unique<PropStructDevice<ProjectionPropertyType>>(properties);
+
+	m_allocatedBatchSize = p_numElements;
+	mp_binLoader->allocate(m_allocatedBatchSize);  // Host-side buffer
+	mpd_propStruct->allocate(m_allocatedBatchSize,
+	                         {getMainStream(), true});  // Device-side buffer
+}
+
+void OSEM_GPU::allocateDeviceBatchBuffer(size_t p_numElements)
+{
+	const std::set<ProjectionPropertyType> properties =
+	    getNeededProperties(true);
+
+	mpd_propStruct = nullptr;
+	mpd_propStruct =
+	    std::make_unique<PropStructDevice<ProjectionPropertyType>>(properties);
+	mpd_propStruct->allocate(p_numElements, {getMainStream(), true});
+}
+
+void OSEM_GPU::releaseBatchBuffers()
+{
+	mp_binLoader = nullptr;
+	mpd_propStruct = nullptr;
+	m_allocatedBatchSize = 0ull;
 }
 
 void OSEM_GPU::loadCurrentSubset(bool forRecon)
@@ -751,13 +772,24 @@ void OSEM_GPU::precomputeBatchPropsForSensImgGen(int subsetId, int batchId)
 
 void OSEM_GPU::precomputeBatchPropsForRecon(int subsetId, int batchId)
 {
+	const size_t batchSize = getBatchSize(subsetId, batchId);
+	const size_t offset = batchId * getBatchSize(subsetId, 0);
+	precomputeBatchPropsForRecon(getBinIterator(subsetId), offset, batchSize);
+}
+
+void OSEM_GPU::precomputeBatchPropsForRecon(const BinIterator* pp_binIter,
+                                            size_t p_offset,
+                                            size_t p_batchSize)
+{
+	ASSERT(pp_binIter != nullptr);
+	ASSERT_MSG(p_batchSize <= m_allocatedBatchSize,
+	           "Batch larger than the allocated batch buffers");
+
 	const int numThreads = globals::getNumThreads();
 
 	// Create batched bin iterator
-	const size_t batchSize = getBatchSize(subsetId, batchId);
-	const size_t offset = batchId * getBatchSize(subsetId, 0);
-	const BinIterator* binIter = getBinIterator(subsetId);
-	const BinIteratorBatched binIterBatched{binIter, offset, batchSize};
+	const size_t batchSize = p_batchSize;
+	const BinIteratorBatched binIterBatched{pp_binIter, p_offset, batchSize};
 
 	// Projection data used for gathering the LORs and measurements
 	const ProjectionData* dataInput = getDataInput();
@@ -862,11 +894,16 @@ void OSEM_GPU::loadPrecomputedBatchPropsToDevice(int subsetId, int batchId,
                                                  GPULaunchConfig launchConfig)
 {
 	// Batch size in number of elements
-	const size_t batchSize = getBatchSize(subsetId, batchId);
+	loadPrecomputedBatchPropsToDevice(getBatchSize(subsetId, batchId),
+	                                  launchConfig);
+}
 
+void OSEM_GPU::loadPrecomputedBatchPropsToDevice(size_t p_batchSize,
+                                                 GPULaunchConfig launchConfig)
+{
 	// Copy properties from host to device
 	mpd_propStruct->copyFromHost(*mp_binLoader->getProjectionPropStruct(),
-	                             launchConfig, batchSize);
+	                             launchConfig, p_batchSize);
 }
 
 void OSEM_GPU::generateSensImageForLoadedBatch(int subsetId, int batchId,

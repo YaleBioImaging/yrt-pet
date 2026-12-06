@@ -669,3 +669,193 @@ def test_uhr2d_shepp_logan_lrem_updateh_single_traversal_many_frames(
     _compare_h_update_paths(d["scanner"], d["img_params"],
                             d_frames["dataset"], d["Winit"],
                             d_frames["H_np"], num_subsets, 1)
+
+
+# %% Stored H projections (GPU)
+#  With the stored H projections (LREM_GPU::setUseStoredHProjections), the
+#  H-update phases of reconstructAlternating must give the same W and H as with
+#  the single-traversal H-update. The forward values are summed in a different
+#  order (sum_r H_r d_r instead of sum_j a_j sum_r H_r W_rj), so only rounding
+#  differences are expected
+
+STORED_H_RTOL = 1e-4
+_stored_h_reference_cache = {}
+
+
+@pytest.fixture(scope="module")
+def stored_h_sens_img(osem_lr_H_data):
+    d = osem_lr_H_data
+    osem_sens = _make_lrem_alternating(d, True, np.copy(d["Hinit_np"]))
+    [sens_img] = osem_sens.generateSensitivityImages()
+    return sens_img
+
+
+def _frame_first_bins(dataset):
+    # First event of every frame (binary search), for a framing that covers
+    #  all the events
+    num_events = dataset.count()
+    num_frames = dataset.getNumDynamicFrames()
+    assert dataset.getDynamicFrame(0) == 0
+    assert dataset.getDynamicFrame(num_events - 1) == num_frames - 1
+    first_bins = []
+    for t in range(num_frames):
+        lo, hi = 0, num_events
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if dataset.getDynamicFrame(mid) < t:
+                lo = mid + 1
+            else:
+                hi = mid
+        first_bins.append(lo)
+    return np.array(first_bins + [num_events], dtype=np.int64)
+
+
+def _expected_stored_h_chunks(frame_sizes, capacity):
+    # Greedy frame-aligned packing (LREM_GPU::planHPhaseChunks) for contiguous
+    #  frames. Returns the number of chunks and of partially stored frames
+    num_chunks, num_partial_frames, num_in_chunk = 0, 0, None
+    for frame_size in frame_sizes:
+        if frame_size == 0:
+            continue
+        if num_in_chunk is not None and num_in_chunk + frame_size > capacity:
+            num_chunks += 1
+            num_in_chunk = None
+        num_in_chunk = frame_size + (num_in_chunk or 0)
+        if num_in_chunk > capacity:
+            num_chunks += 1
+            num_partial_frames += 1
+            num_in_chunk = None
+    if num_in_chunk is not None:
+        num_chunks += 1
+    return num_chunks, num_partial_frames
+
+
+def _run_gpu_lrem_alternating(d, dataset, H_np, sens_img, num_w_subsets,
+                              num_h_subsets, num_h_iterations, use_stored,
+                              max_events=-1, use_psf=False,
+                              num_outer_iterations=2):
+    osem = yrt.createOSEM(d["scanner"], use_gpu=True, is_low_rank=True)
+    osem.setImageParams(d["img_params"])
+    osem.setProjectorUpdaterType(yrt.UpdaterType.LR)
+    osem.setHBasisFromNumpy(H_np)
+    osem.setNumRays(1)
+    osem.setDataInput(dataset)
+    osem.setInitialEstimate(d["Winit"])
+    if use_psf:
+        psf_fname = os.path.join(fold_out, "image_psf_2d_stored_h.csv")
+        _write_image_psf_2d(psf_fname)
+        osem.addImagePSF(psf_fname)
+    osem.setUseStoredHProjections(use_stored)
+    assert osem.getUseStoredHProjections() == use_stored
+    osem.setStoredHProjectionsMaxEvents(max_events)
+    assert osem.getStoredHProjectionsMaxEvents() == max_events
+    sens_copy = _make_image(sens_img.getParams(),
+                            np.array(sens_img, copy=False))
+    osem.setSensitivityImages([sens_copy])
+    _sens_copies_keep_alive.append(sens_copy)
+    osem.num_MLEM_iterations = num_outer_iterations
+    W = osem.reconstructAlternating(num_w_iterations=1,
+                                    num_h_subsets=num_h_subsets,
+                                    num_h_iterations=num_h_iterations,
+                                    num_w_subsets=num_w_subsets)
+    return np.array(W, copy=True), osem
+
+
+def _compare_stored_h(d, dataset_key, dataset, H_start, sens_img,
+                      num_h_subsets, num_h_iterations, max_events,
+                      use_psf=False, num_w_subsets=2):
+    # Reference: single-traversal H-update (shared between capacities)
+    ref_key = (dataset_key, num_w_subsets, num_h_subsets, num_h_iterations,
+               use_psf)
+    if ref_key not in _stored_h_reference_cache:
+        H_ref = np.copy(H_start)
+        W_ref, osem_ref = _run_gpu_lrem_alternating(
+            d, dataset, H_ref, sens_img, num_w_subsets, num_h_subsets,
+            num_h_iterations, False, use_psf=use_psf)
+        assert not osem_ref.getLastHPhaseUsedStoredProjections()
+        _stored_h_reference_cache[ref_key] = (W_ref, H_ref)
+    W_ref, H_ref = _stored_h_reference_cache[ref_key]
+
+    H_new = np.copy(H_start)
+    W_new, osem = _run_gpu_lrem_alternating(
+        d, dataset, H_new, sens_img, num_w_subsets, num_h_subsets,
+        num_h_iterations, True, max_events=max_events, use_psf=use_psf)
+    assert osem.getLastHPhaseUsedStoredProjections()
+
+    assert not np.allclose(H_new, H_start)
+    np.testing.assert_allclose(H_new, H_ref, rtol=STORED_H_RTOL,
+                               atol=1e-6 * np.abs(H_ref).max())
+    _helper.assert_allclose_with_threshold(W_new, W_ref, atol=0,
+                                           rtol=STORED_H_RTOL,
+                                           threshold=1e-5)
+    return osem
+
+
+@pytest.mark.parametrize("capacity,num_h_subsets,num_h_iterations",
+                         [("auto", 1, 1), ("auto", 3, 5), ("auto", 100, 1),
+                          ("zero", 3, 1), ("one", 1, 1),
+                          ("half_frame", 3, 5), ("exact_frame", 3, 1),
+                          ("one_and_half_frames", 1, 5),
+                          ("two_and_half_frames", 100, 1)])
+def test_uhr2d_shepp_logan_lrem_alternating_stored_h(
+        osem_lr_H_data, stored_h_sens_img, capacity, num_h_subsets,
+        num_h_iterations):
+    """
+    Frame-aligned chunks, and partially stored frames when a frame is larger
+    than the store (forced capacity)
+    """
+    d = osem_lr_H_data
+    dataset = d["dataset"]
+    frame_sizes = np.diff(_frame_first_bins(dataset))
+    largest_frame = int(frame_sizes.max())
+    max_events = {"auto": -1, "zero": 0, "one": 1,
+                  "half_frame": largest_frame // 2,
+                  "exact_frame": largest_frame,
+                  "one_and_half_frames": largest_frame * 3 // 2,
+                  "two_and_half_frames": largest_frame * 5 // 2}[capacity]
+
+    osem = _compare_stored_h(d, "default", dataset, d["Hinit_np"],
+                             stored_h_sens_img, num_h_subsets,
+                             num_h_iterations, max_events)
+
+    if capacity == "auto":
+        # The test data (6e7 events, 32 bytes each) fits in the store
+        expected = (1, 0)
+    else:
+        expected = _expected_stored_h_chunks(frame_sizes, max_events)
+    assert (osem.getLastHPhaseNumChunks(),
+            osem.getLastHPhaseNumPartialFrames()) == expected
+
+
+def test_uhr2d_shepp_logan_lrem_alternating_stored_h_psf(osem_lr_H_data,
+                                                         stored_h_sens_img):
+    d = osem_lr_H_data
+    _compare_stored_h(d, "default", d["dataset"], d["Hinit_np"],
+                      stored_h_sens_img, 3, 2, -1, use_psf=True)
+
+
+@pytest.mark.parametrize("max_events,num_h_subsets",
+                         [(-1, 1), (-1, 100), (50000, 3), (2500, 2)])
+def test_uhr2d_shepp_logan_lrem_alternating_stored_h_many_frames(
+        osem_lr_H_data, osem_lr_H_many_frames_data, stored_h_sens_img,
+        max_events, num_h_subsets):
+    """
+    Short frames (1 ms) with events outside of the framing: many frames per
+    chunk, many chunks, or only partially stored frames
+    """
+    d = osem_lr_H_data
+    d_frames = osem_lr_H_many_frames_data
+    osem = _compare_stored_h(d, "many_frames", d_frames["dataset"],
+                             d_frames["H_np"], stored_h_sens_img,
+                             num_h_subsets, 1, max_events)
+    num_chunks = osem.getLastHPhaseNumChunks()
+    num_partial_frames = osem.getLastHPhaseNumPartialFrames()
+    if max_events < 0:
+        assert (num_chunks, num_partial_frames) == (1, 0)
+    elif max_events == 50000:
+        # Several frames per chunk
+        assert num_partial_frames == 0
+        assert 1 < num_chunks < d_frames["dataset"].getNumDynamicFrames()
+    else:
+        # Every frame (about 6000 events) is larger than the store
+        assert num_partial_frames == d_frames["dataset"].getNumDynamicFrames()

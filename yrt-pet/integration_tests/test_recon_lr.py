@@ -90,10 +90,10 @@ def osem_lr_W_data():
         f"sub{OSEM_NUM_SUBSETS}_r{RANK}"
     )
     ref_img = yrt.ImageOwned(
-        os.path.join(fold_uhr2d_ref, f"{ref_fname_prefix}_recon_image.nii"))
+        os.path.join(fold_uhr2d_ref, f"{ref_fname_prefix}_recon_image.nii.gz"))
     ref_img_np = np.array(ref_img, copy=True)
     Wref = yrt.ImageOwned(
-        os.path.join(fold_uhr2d_ref, f"{ref_fname_prefix}_Wref.nii"))
+        os.path.join(fold_uhr2d_ref, f"{ref_fname_prefix}_Wref.nii.gz"))
     Wref_np = np.array(Wref, copy=True)
     Hinit_np = np.genfromtxt(os.path.join(fold_uhr2d_ref,
                                            f"{ref_fname_prefix}_Hinit.csv"),
@@ -133,10 +133,10 @@ def osem_lr_H_data():
     # Load reference W reconstruction used as the initial estimate
     Hinit_np = np.genfromtxt(os.path.join(
         fold_uhr2d_ref, f"{lr_recon_fname_prefix}_Hinit.csv"),
-        dtype=np.float32)
+                             dtype=np.float32, delimiter=',')
     Href_np = np.genfromtxt(os.path.join(
         fold_uhr2d_ref, f"{lr_recon_fname_prefix}_Href.csv"),
-        dtype=np.float32)
+                            dtype=np.float32, delimiter=',')
 
     dataset = yrt.ListModeLUTOwned(
         scanner, os.path.join(fold_uhr2d, "shepp_logan_dyn.lmDat")
@@ -308,11 +308,14 @@ def test_uhr2d_shepp_logan_lrem_updateh(osem_lr_H_data):
     # Updated H must match the CPU reference
     np.testing.assert_allclose(HBasis_np, d["H_ref"], rtol=1e-4)
 
-    # Save the resulting image
+    # Save the resulting image and H matrix
+    fname_out_base = "test_uhr2d_shepp_logan_lrem_updateh"
+    np.savetxt(os.path.join(fold_out, fname_out_base + '_Hout.csv'),
+               HBasis_np, delimiter=',')
     out_img_np = np.tensordot(HBasis_np.T, Winit_np, (1, 0))
     img_params_full = yrt.ImageParams(img_params)
     img_params_full.nt = HBasis_np.shape[1]
     out_img = yrt.ImageAlias(img_params_full)
     out_img.bind(out_img_np)
     out_img.writeToFile(os.path.join(
-        fold_out, "test_uhr2d_shepp_logan_lrem_updateh_recon_image.nii.gz"))
+        fold_out, fname_out_base + "_recon_image.nii.gz"))

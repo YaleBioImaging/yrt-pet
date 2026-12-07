@@ -25,9 +25,9 @@ fold_uhr2d_ref = os.path.join(fold_uhr2d, "ref")
 fold_uhr2d_hbasis = os.path.join(fold_uhr2d, "hbasis")
 
 # %% OSEM reconstruction parameters
-OSEM_3D_NUM_ITER = 400
-OSEM_4D_NUM_ITER = 60
-OSEM_LR_NUM_ITER = 30
+OSEM_3D_NUM_ITER = 20
+OSEM_4D_NUM_ITER = 10
+OSEM_LR_NUM_ITER = 10
 OSEM_NUM_SUBSETS = 1
 RANK = 5
 OSEM_LR_H_NUM_ITER = 3
@@ -49,7 +49,7 @@ def osem_3d_data():
     ref_img = yrt.ImageOwned(
         img_params,
         os.path.join(fold_uhr2d_ref,
-                     f"shepp_logan_mlem_lm_{OSEM_3D_NUM_ITER}.nii"))
+                     f"shepp_logan_mlem_lm_it{OSEM_3D_NUM_ITER}.nii.gz"))
     ref_img_np = np.array(ref_img, copy=False)
 
     return {"scanner": scanner,
@@ -62,7 +62,7 @@ def osem_3d_data():
 def osem_4d_data():
     scanner = yrt.Scanner(scanner_path)
     ref_img_fname = (f"shepp_logan_mlem_lm_it{OSEM_4D_NUM_ITER}_" +
-                 f"sub{OSEM_NUM_SUBSETS}.nii")
+                 f"sub{OSEM_NUM_SUBSETS}.nii.gz")
     ref_img_path = os.path.join(fold_uhr2d_ref, ref_img_fname)
     ref_img_y = yrt.ImageOwned(ref_img_path)
     ref_img_np = np.array(ref_img_y)
@@ -150,7 +150,7 @@ def osem_lr_H_data():
 
     Winit = yrt.ImageOwned(
         img_params, os.path.join(fold_uhr2d_ref,
-                                 f"{lr_recon_fname_prefix}_Winit.nii")
+                                 f"{lr_recon_fname_prefix}_Winit.nii.gz")
     )
     Winit_np = np.array(Winit, copy=True)
 

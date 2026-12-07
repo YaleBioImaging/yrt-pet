@@ -11,6 +11,12 @@
 #include "yrt-pet/geometry/Constants.hpp"
 #include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/JSONUtils.hpp"
+#include "yrt-pet/utils/Tools.hpp"
+
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 
 #if BUILD_PYBIND11
 #include <pybind11/numpy.h>
@@ -79,6 +85,9 @@ void py_setup_scanner(pybind11::module& m)
 	    "Package the scanner LUT in a numpy array");
 	c.def("readFromFile", &Scanner::readFromFile, "fname"_a);
 	c.def("readFromString", &Scanner::readFromString, "json_string"_a);
+	c.def("writeToFile", &Scanner::writeToFile, "fname"_a,
+	      "Write the scanner definition file and its LUT (same name with the "
+	      "\".lut\" extension)");
 	c.def(pybind11::pickle([](const Scanner& s) { return s.getScannerPath(); },
 	                       [](const std::string& fname)
 	                       {
@@ -328,6 +337,68 @@ void Scanner::readFromString(const std::string& fileContents)
 	    "Maximum Ring difference has to be lower than the number of rings");
 
 	ASSERT_MSG(minAngDiff > 0, "Minimum angle difference has to be non-zero");
+}
+
+void Scanner::writeToFile(const std::string& p_definitionFile) const
+{
+	const fs::path jsonPath{p_definitionFile};
+	const fs::path lutPath{util::replaceExtension(p_definitionFile, "lut")};
+
+	// LUT
+	Array2DOwned<float> lut;
+	createLUT(lut);
+	std::ofstream lutFile(lutPath.string(), std::ios::binary | std::ios::out);
+	if (!lutFile.is_open())
+	{
+		throw std::runtime_error("Error in opening of file " +
+		                         lutPath.string());
+	}
+	lutFile.write(reinterpret_cast<const char*>(lut.getRawPointer()),
+	              lut.getSizeTotal() * sizeof(float));
+	lutFile.close();
+
+	// Definition file (floats written with their significant digits only)
+	const auto toDouble = [](float f)
+	{
+		std::ostringstream oss;
+		oss << std::setprecision(std::numeric_limits<float>::digits10 + 1) << f;
+		return std::stod(oss.str());
+	};
+	json j;
+	j["VERSION"] = toDouble(SCANNER_FILE_VERSION);
+	j["scannerName"] = scannerName;
+	j["detCoord"] = lutPath.filename().string();
+	j["axialFOV"] = toDouble(axialFOV);
+	j["crystalSize_z"] = toDouble(crystalSize_z);
+	j["crystalSize_trans"] = toDouble(crystalSize_trans);
+	j["crystalDepth"] = toDouble(crystalDepth);
+	j["scannerRadius"] = toDouble(scannerRadius);
+	if (collimatorRadius >= 0.0f)
+	{
+		j["collimatorRadius"] = toDouble(collimatorRadius);
+	}
+	if (fwhm >= 0.0f)
+	{
+		j["fwhm"] = toDouble(fwhm);
+	}
+	if (energyLLD >= 0.0f)
+	{
+		j["energyLLD"] = toDouble(energyLLD);
+	}
+	j["dets_per_ring"] = detsPerRing;
+	j["num_rings"] = numRings;
+	j["num_doi"] = numDOI;
+	j["max_ring_diff"] = maxRingDiff;
+	j["min_ang_diff"] = minAngDiff;
+	j["dets_per_block"] = detsPerBlock;
+
+	std::ofstream jsonFile(jsonPath.string());
+	if (!jsonFile.is_open())
+	{
+		throw std::runtime_error("Error in opening of file " +
+		                         jsonPath.string());
+	}
+	jsonFile << std::setw(4) << j << std::endl;
 }
 
 std::string Scanner::getScannerPath() const

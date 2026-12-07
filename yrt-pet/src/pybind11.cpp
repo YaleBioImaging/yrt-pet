@@ -41,6 +41,7 @@ void py_setup_listmode(py::module& m);
 void py_setup_listmodelut(py::module& m);
 void py_setup_listmodelutdoi(py::module& m);
 void py_setup_projectionlist(py::module& m);
+void py_setup_rebinning(py::module& m);
 void py_setup_detectormask(py::module& m);
 void py_setup_detectorsetup(py::module& m);
 void py_setup_osem(py::module& m);
@@ -127,6 +128,7 @@ PYBIND11_MODULE(pyyrtpet, m)
 	py_setup_detcoord(m);
 	py_setup_detregular(m);
 	py_setup_io(m);
+	py_setup_rebinning(m);
 
 	py_setup_srtm(m);
 	py_setup_utilities(m);

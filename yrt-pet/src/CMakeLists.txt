@@ -19,6 +19,7 @@ set(SOURCES
     datastruct/projection/SparseHistogram.cpp
     datastruct/projection/UniformHistogram.cpp
     datastruct/projection/ProjectionProperties.cpp
+    datastruct/projection/Rebinning.cpp
     datastruct/scanner/DetCoord.cpp
     datastruct/scanner/DetectorMask.cpp
     datastruct/scanner/DetectorSetup.cpp

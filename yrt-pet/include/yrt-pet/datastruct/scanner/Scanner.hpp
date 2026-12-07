@@ -35,6 +35,9 @@ public:
 
 	void readFromFile(const std::string& p_definitionFile);
 	void readFromString(const std::string& fileContents);
+	// Write the scanner definition file and its LUT (same name, ".lut").
+	// The detector mask is not written
+	void writeToFile(const std::string& p_definitionFile) const;
 
 	std::string getScannerPath() const;
 	size_t getNumDets() const;

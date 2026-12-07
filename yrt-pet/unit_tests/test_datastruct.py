@@ -152,3 +152,57 @@ def test_image_transform():
     img_r = img.resampleImage(img_ref)
     x_r = np.squeeze(np.array(img_r, copy=False))
     np.testing.assert_allclose(x_r_sp, x_r, rtol=1e-3)
+
+
+# %% Rebinning
+
+
+def test_rebinning():
+    scanner = yrt.Scanner(scanner_name='test_scanner', axial_fov=48,
+                          crystal_size_z=4.0, crystal_size_trans=2.0,
+                          crystal_depth=10.0, scanner_radius=160.8748637480274,
+                          dets_per_ring=512, num_rings=12, num_doi=1,
+                          max_ring_diff=11, min_ang_diff=64, dets_per_block=32)
+    ssrb = yrt.SSRB(scanner, yrt.RebinParams(max_ring_diff=-1))
+    scanner_2d = ssrb.getScanner2D()
+    assert scanner_2d.numRings == 2 * scanner.numRings - 1
+    assert scanner_2d.maxRingDiff == 0
+
+    # Plane positions halfway between rings
+    lut = scanner.createLUT()
+    lut_2d = scanner_2d.createLUT()
+    z_rings = lut[::scanner.detsPerRing, 2]
+    z_planes = lut_2d[::scanner_2d.detsPerRing, 2]
+    np.testing.assert_allclose(z_planes[::2], z_rings, atol=1e-5)
+    np.testing.assert_allclose(z_planes[1::2],
+                               0.5 * (z_rings[1:] + z_rings[:-1]), atol=1e-5)
+
+    # Counts are kept and each LOR goes to plane r1 + r2
+    histo = yrt.Histogram3DOwned(scanner)
+    histo.allocate()
+    y = np.array(histo, copy=False)
+    y[:] = np.random.rand(*y.shape)
+    histo_2d = yrt.Histogram3DOwned(scanner_2d)
+    histo_2d.allocate()
+    histo_2d.clearProjections(0.0)
+    ssrb.rebinData(histo, histo_2d)
+    y_2d = np.array(histo_2d, copy=False)
+    np.testing.assert_allclose(y_2d.sum(), y.sum(), rtol=1e-5)
+
+    d1, d2 = histo.getDetPairFromBinId(12345)
+    _, r1, _ = ssrb.getDetectorCoords(d1)
+    _, r2, _ = ssrb.getDetectorCoords(d2)
+    assert ssrb.getPlane(d1, d2) == r1 + r2
+
+    # Scanner file round trip
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        fname = os.path.join(tmp_dir, 'scanner_2d.json')
+        ssrb.writeRebinnedScanner(fname)
+        with open(fname) as fid:
+            j = json.load(fid)
+        assert j['rebin']['max_ring_diff'] == scanner.maxRingDiff
+        scanner_read = yrt.Scanner(fname)
+        np.testing.assert_allclose(scanner_read.createLUT(), lut_2d,
+                                   atol=1e-5)
+        ssrb_read = yrt.SSRB(scanner, scanner_read, yrt.RebinParams())
+        ssrb_read.checkRebinnedScannerFile(fname)

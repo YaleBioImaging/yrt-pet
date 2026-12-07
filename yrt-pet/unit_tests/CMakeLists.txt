@@ -16,6 +16,7 @@ set(SOURCES_DATASTRUCT
     datastruct/test_ListModeLUT.cpp
     datastruct/test_Scanner.cpp
     datastruct/test_ProjectionProperties.cpp
+    datastruct/test_Rebinning.cpp
     operators/test_TimeOfFlight.cpp
     scatter/test_ScatterSpace.cpp
     utils/test_BinIterator.cpp

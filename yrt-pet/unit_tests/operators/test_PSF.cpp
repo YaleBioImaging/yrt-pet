@@ -9,6 +9,7 @@
 #include "yrt-pet/utils/Assert.hpp"
 
 #if BUILD_CUDA
+#include "yrt-pet/utils/GPUStream.cuh"
 #include "yrt-pet/operators/OperatorPsfDevice.cuh"
 #include "yrt-pet/operators/OperatorVarPsfDevice.cuh"
 #endif

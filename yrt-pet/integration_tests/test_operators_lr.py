@@ -8,7 +8,6 @@ import sys
 import pytest
 import numpy as np
 import copy
-import pickle
 
 fold_py = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, fold_py)
@@ -53,9 +52,9 @@ def prepare_data(updater_type):
     img_params.nt = rank if "LR" in updater_type else T
 
     if updater_type in ["DEFAULT4D", "LR"]:
-        HBasis_np = pickle.load(
-            open(os.path.join(fold_uhr2d_hbasis, f"HBasis_r{rank}.pik"), "rb")
-        )["HBasis"].astype(np.float32)
+        HBasis_np = np.genfromtxt(os.path.join(fold_uhr2d_hbasis,
+                                               f"HBasis_r{rank}.csv"),
+                                  delimiter=",", dtype=np.float32)
         HBasis_np = np.require(HBasis_np, requirements=["C"])
 
         max_timestamp = np.max(out_lm.getTimestampArray())

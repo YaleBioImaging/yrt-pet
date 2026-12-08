@@ -373,13 +373,9 @@ void Scanner::writeToFile(const std::string& p_definitionFile) const
 	j["crystalSize_trans"] = toDouble(crystalSize_trans);
 	j["crystalDepth"] = toDouble(crystalDepth);
 	j["scannerRadius"] = toDouble(scannerRadius);
-	if (collimatorRadius >= 0.0f)
+	if (energyResolution >= 0.0f)
 	{
-		j["collimatorRadius"] = toDouble(collimatorRadius);
-	}
-	if (fwhm >= 0.0f)
-	{
-		j["fwhm"] = toDouble(fwhm);
+		j["energyResolution"] = toDouble(energyResolution);
 	}
 	if (energyLLD >= 0.0f)
 	{

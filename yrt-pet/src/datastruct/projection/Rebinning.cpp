@@ -179,8 +179,7 @@ std::unique_ptr<Scanner> SSRB::createRebinnedScanner(const Scanner& scanner3D,
 	    scanner3D.crystalSize_z, scanner3D.crystalSize_trans,
 	    scanner3D.crystalDepth, scanner3D.scannerRadius, detsPerRing, numPlanes,
 	    numDOI, 0, scanner3D.minAngDiff, scanner3D.detsPerBlock);
-	scanner2D->collimatorRadius = scanner3D.collimatorRadius;
-	scanner2D->fwhm = scanner3D.fwhm;
+	scanner2D->energyResolution = scanner3D.energyResolution;
 	scanner2D->energyLLD = scanner3D.energyLLD;
 
 	// Plane k sits between rings floor(k/2) and ceil(k/2), or at k/(2N-2) of

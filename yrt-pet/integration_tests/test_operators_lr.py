@@ -52,7 +52,7 @@ def prepare_data(updater_type):
     img_params.nt = rank if "LR" in updater_type else T
 
     if updater_type in ["DEFAULT4D", "LR"]:
-        Hbasis_np = np.genfromtxt(os.path.join(fold_uhr2d_hbasis,
+        HBasis_np = np.genfromtxt(os.path.join(fold_uhr2d_hbasis,
                                                f"HBasis_r{rank}.csv"),
                                   delimiter=",", dtype=np.float32)
         HBasis_np = np.require(HBasis_np, requirements=["C"])

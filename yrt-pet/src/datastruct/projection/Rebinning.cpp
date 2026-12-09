@@ -8,6 +8,7 @@
 #include "yrt-pet/datastruct/image/Image.hpp"
 #include "yrt-pet/datastruct/projection/Histogram.hpp"
 #include "yrt-pet/datastruct/projection/ProjectionData.hpp"
+#include "yrt-pet/datastruct/projection/ProjectionList.hpp"
 #include "yrt-pet/datastruct/scanner/DetCoord.hpp"
 #include "yrt-pet/datastruct/scanner/DetectorMask.hpp"
 #include "yrt-pet/operators/ProjectorSiddon.hpp"
@@ -15,6 +16,7 @@
 #include "yrt-pet/utils/Concurrency.hpp"
 #include "yrt-pet/utils/Globals.hpp"
 #include "yrt-pet/utils/ProgressDisplayMultiThread.hpp"
+#include "yrt-pet/utils/ReconstructionUtils.hpp"
 #include "yrt-pet/utils/Tools.hpp"
 
 #include <algorithm>
@@ -96,7 +98,8 @@ void py_setup_rebinning(py::module& m)
 	c.def("rebinSensitivity", &SSRB::rebinSensitivity, "histo_out"_a,
 	      "sensitivity"_a = nullptr, "invert_sensitivity"_a = false,
 	      "acf"_a = nullptr, "att_image"_a = nullptr,
-	      "detector_mask"_a = nullptr);
+	      "detector_mask"_a = nullptr, "precompute_acf"_a = false,
+	      "use_gpu"_a = false);
 	c.def("writeRebinnedScanner", &SSRB::writeRebinnedScanner, "fname"_a);
 	c.def("checkRebinnedScannerFile", &SSRB::checkRebinnedScannerFile,
 	      "fname"_a);
@@ -497,13 +500,16 @@ void SSRB::rebinSensitivity(Histogram3D& histoOut,
                             const Histogram* pp_sensitivity,
                             bool invertSensitivity, const Histogram* pp_acf,
                             const Image* pp_attImage,
-                            const DetectorMask* pp_detectorMask) const
+                            const DetectorMask* pp_detectorMask,
+                            bool precomputeACF, bool useGPU) const
 {
 	ASSERT_MSG(histoOut.getScanner().getNumDets() == mp_scanner2D->getNumDets(),
 	           "The output histogram does not match the 2.5D scanner");
 	ASSERT_MSG(histoOut.isMemoryValid(), "Output histogram not allocated");
 	ASSERT_MSG(pp_acf == nullptr || pp_attImage == nullptr,
 	           "Provide either an ACF histogram or an attenuation image");
+	ASSERT_MSG(!useGPU || precomputeACF,
+	           "The GPU is only used to precompute the ACF");
 
 	const auto detMask = gatherMask(pp_detectorMask);
 	const DetectorMask* detMask_ptr = detMask.get();
@@ -525,6 +531,20 @@ void SSRB::rebinSensitivity(Histogram3D& histoOut,
 	const bool acfSameBins = pp_acf != nullptr && !acfIsSource &&
 	                         pp_acf->count() == lorSource->count() &&
 	                         typeid(*pp_acf) == typeid(*lorSource);
+
+	// ACF of every LOR of the source, by forward projection of the
+	// attenuation image
+	std::unique_ptr<ProjectionListOwned> acfPrecomputed = nullptr;
+	if (pp_attImage != nullptr && precomputeACF)
+	{
+		acfPrecomputed = std::make_unique<ProjectionListOwned>(lorSource);
+		acfPrecomputed->allocate();
+		acfPrecomputed->clearProjections(0.0f);
+		util::forwProject(mr_scanner3D, *pp_attImage, *acfPrecomputed,
+		                  ProjectorType::SIDDON, useGPU);
+		util::convertProjectionValuesToACF(*acfPrecomputed);
+	}
+	const ProjectionListOwned* acfPrecomputed_ptr = acfPrecomputed.get();
 
 	// Exceptions cannot leave the threads: keep the first one and rethrow
 	std::atomic<bool> failed{false};
@@ -592,6 +612,10 @@ void SSRB::rebinSensitivity(Histogram3D& histoOut,
 				    }
 				    return;
 			    }
+		    }
+		    else if (acfPrecomputed_ptr != nullptr)
+		    {
+			    acf = acfPrecomputed_ptr->getProjectionValue(bin);
 		    }
 		    else if (pp_attImage != nullptr)
 		    {

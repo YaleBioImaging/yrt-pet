@@ -6,6 +6,7 @@
 #include "catch.hpp"
 
 #include "../test_utils.hpp"
+#include "yrt-pet/datastruct/image/Image.hpp"
 #include "yrt-pet/datastruct/projection/Histogram3D.hpp"
 #include "yrt-pet/datastruct/projection/ListModeLUT.hpp"
 #include "yrt-pet/datastruct/projection/Rebinning.hpp"
@@ -480,6 +481,37 @@ TEST_CASE("rebinning-sensitivity", "[rebin]")
 		histo2D.clearProjections(0.0f);
 		ssrb.rebinSensitivity(histo2D, &sens, false, &acf);
 		REQUIRE(sumHistogram(histo2D) == Approx(sumExpected).epsilon(1e-4));
+	}
+
+	SECTION("attenuation-precomputed")
+	{
+		// The ACF from one Siddon projection per LOR and from a forward
+		// projection of all the LORs beforehand agree
+		const yrt::ImageParams imgParams{32, 32, 16, 160.0f, 160.0f, 160.0f};
+		yrt::ImageOwned att{imgParams};
+		att.allocate();
+		std::default_random_engine engine(
+		    static_cast<unsigned int>(std::time(nullptr)));
+		std::uniform_real_distribution<float> dist(0.0f, 0.2f);
+		float* att_ptr = att.getRawPointer();
+		for (size_t i = 0; i < 32 * 32 * 16; i++)
+		{
+			att_ptr[i] = dist(engine);
+		}
+		yrt::UniformHistogram sens{*scanner, 2.0f};
+		yrt::Histogram3DOwned histoPerLOR{ssrb.getScanner2D()};
+		histoPerLOR.allocate();
+		histoPerLOR.clearProjections(0.0f);
+		ssrb.rebinSensitivity(histoPerLOR, &sens, true, nullptr, &att);
+		yrt::Histogram3DOwned histoPre{ssrb.getScanner2D()};
+		histoPre.allocate();
+		histoPre.clearProjections(0.0f);
+		ssrb.rebinSensitivity(histoPre, &sens, true, nullptr, &att, nullptr,
+		                      true);
+		REQUIRE(sumHistogram(histoPre) < 0.5 * sumHistogram(histoRef));
+		REQUIRE(yrt::util::test::allclose(histoPerLOR.getData().getRawPointer(),
+		                                  histoPre.getData().getRawPointer(),
+		                                  histoPre.count(), 1e-3f));
 	}
 
 	SECTION("partial-sensitivity")

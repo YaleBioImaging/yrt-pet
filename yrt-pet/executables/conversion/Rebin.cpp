@@ -80,6 +80,15 @@ int main(int argc, char** argv)
 		registry.registerArgument("att", "Attenuation image filename", false,
 		                          io::TypeOfArgument::STRING, "",
 		                          sensitivityGroup);
+		registry.registerArgument(
+		    "precompute_acf",
+		    "Compute the ACF of all the LORs at once by forward projection of "
+		    "the attenuation image (faster, one float per LOR in memory). "
+		    "Implied by gpu",
+		    false, io::TypeOfArgument::BOOL, false, sensitivityGroup);
+		registry.registerArgument(
+		    "gpu", "Use the GPU to forward project the attenuation image",
+		    false, io::TypeOfArgument::BOOL, false, sensitivityGroup);
 
 		registry.registerArgument(
 		    "max_ring_diff",
@@ -267,9 +276,12 @@ int main(int argc, char** argv)
 			}
 
 			std::cout << "Rebinning sensitivity..." << std::endl;
-			ssrb->rebinSensitivity(*histoOut, sensHis,
-			                       config.getValue<bool>("invert_sensitivity"),
-			                       acfHis, attImg.get(), detmask.get());
+			const bool useGPU = config.getValue<bool>("gpu");
+			const bool precomputeACF =
+			    useGPU || config.getValue<bool>("precompute_acf");
+			ssrb->rebinSensitivity(
+			    *histoOut, sensHis, config.getValue<bool>("invert_sensitivity"),
+			    acfHis, attImg.get(), detmask.get(), precomputeACF, useGPU);
 		}
 		else
 		{

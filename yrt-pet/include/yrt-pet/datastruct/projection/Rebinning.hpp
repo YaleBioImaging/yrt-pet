@@ -96,12 +96,17 @@ public:
 	// of the sensitivity histogram if given (it may not cover every
 	// detector pair, e.g. GE), else of the ACF histogram, else of the 3D
 	// scanner
+	// With an attenuation image, the ACF is computed by a Siddon projection
+	// per LOR, or, with precomputeACF, by a forward projection of all the LORs
+	// beforehand (on the GPU if useGPU; one float per LOR in memory)
 	void rebinSensitivity(Histogram3D& histoOut,
 	                      const Histogram* pp_sensitivity = nullptr,
 	                      bool invertSensitivity = false,
 	                      const Histogram* pp_acf = nullptr,
 	                      const Image* pp_attImage = nullptr,
-	                      const DetectorMask* pp_detectorMask = nullptr) const;
+	                      const DetectorMask* pp_detectorMask = nullptr,
+	                      bool precomputeACF = false,
+	                      bool useGPU = false) const;
 
 	// Scanner JSON with an additional "rebin" block describing the parameters
 	void writeRebinnedScanner(const std::string& fname) const;

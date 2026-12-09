@@ -1,5 +1,5 @@
 [build-system]
-requires = ["scikit-build-core>=0.8", "scikit-build-core[metadata]", "pybind11", "cmake>=3.18"]
+requires = ["scikit-build-core>=0.10", "pybind11"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -7,9 +7,17 @@ name = "yrtpet"
 dynamic = ["version"]
 description = "Yale Reconstruction Toolkit for PET"
 requires-python = ">=3.8"
+dependencies = ["numpy"]
 
 [tool.scikit-build]
-wheel.install-dir = "yrtpet"
+minimum-version = "0.10"
+cmake.version = ">=3.28"
+cmake.build-type = "Release"
+wheel.install-dir = "pyyrtpet"
+
+[tool.scikit-build.cmake.define]
+BUILD_TESTS = "OFF"
+USE_CUDA = {env = "YRTPET_USE_CUDA", default = "ON"}
 
 [tool.scikit-build.metadata.version]
 provider = "scikit_build_core.metadata.regex"
@@ -26,6 +34,3 @@ include = [
     "CMakeLists.txt",
     "VERSION.txt"
 ]
-
-[tool.scikit-build.cmake]
-build-type = "Release"

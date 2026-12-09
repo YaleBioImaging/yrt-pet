@@ -186,10 +186,14 @@ function(define_yrtpet_lib SOURCES)
     if (USE_CUDA)
         set_property(TARGET ${YRTPET_LIB_NAME} PROPERTY CUDA_SEPARABLE_COMPILATION ON)
     endif ()
-    install(TARGETS ${YRTPET_LIB_NAME}
-        ARCHIVE DESTINATION lib
-        INCLUDES DESTINATION include)
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/ DESTINATION include)
+    # The static library and headers are only useful for C++ development,
+    # so they are left out of Python wheels (SKBUILD is set by scikit-build-core)
+    if (NOT SKBUILD)
+        install(TARGETS ${YRTPET_LIB_NAME}
+            ARCHIVE DESTINATION lib
+            INCLUDES DESTINATION include)
+        install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/ DESTINATION include)
+    endif ()
     if (BUILD_SHARED_LIB)
         add_library(${YRTPET_LIB_NAME}_shared SHARED)
         target_sources(${YRTPET_LIB_NAME}_shared PRIVATE ${SOURCES})
@@ -197,9 +201,11 @@ function(define_yrtpet_lib SOURCES)
         target_compile_options(${YRTPET_LIB_NAME}_shared PRIVATE
             $<$<COMPILE_LANGUAGE:CXX>:-fPIC>
             "$<$<COMPILE_LANGUAGE:CUDA>:--compiler-options=-fPIC>")
-        install(TARGETS ${YRTPET_LIB_NAME}_shared
-            ARCHIVE DESTINATION lib
-            INCLUDES DESTINATION include)
+        if (NOT SKBUILD)
+            install(TARGETS ${YRTPET_LIB_NAME}_shared
+                ARCHIVE DESTINATION lib
+                INCLUDES DESTINATION include)
+        endif ()
     endif()
 endfunction()
 
@@ -222,7 +228,13 @@ function(define_target_exe TARGET)
         "$<HOST_LINK:$<TARGET_FILE:${YRTPET_LIB_NAME}>>"
         "$<HOST_LINK:-Wl$<COMMA>--no-whole-archive>")
     target_link_libraries(${TARGET} PUBLIC ${YRTPET_LIB_NAME})
-    install(TARGETS ${TARGET} RUNTIME DESTINATION bin)
+    # In a Python wheel, executables go to the scripts directory so that pip
+    # places them in the environment's bin/ folder (on PATH)
+    if (SKBUILD)
+        install(TARGETS ${TARGET} RUNTIME DESTINATION "${SKBUILD_SCRIPTS_DIR}")
+    else ()
+        install(TARGETS ${TARGET} RUNTIME DESTINATION bin)
+    endif ()
 endfunction()
 
 if (BUILD_PYBIND11)

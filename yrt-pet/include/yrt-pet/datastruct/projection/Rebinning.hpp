@@ -89,7 +89,9 @@ public:
 	// Prompts (list-mode or histogram)
 	void rebinData(const ProjectionData& dat, Histogram3D& histoOut,
 	               const DetectorMask* pp_detectorMask = nullptr) const;
-	// Randoms or scatter estimates (in counts)
+	// Randoms or scatter estimates (in counts). A histogram without bins
+	// (count() == 0, e.g. RandomsHistogram) is read for every LOR of the 3D
+	// scanner
 	void rebinAdditive(const ProjectionData& dat, Histogram3D& histoOut,
 	                   const DetectorMask* pp_detectorMask = nullptr) const;
 	// Multiplicative factors: sum of sens * acf / cos(theta) over the LORs
@@ -120,6 +122,8 @@ private:
 	    gatherMask(const DetectorMask* pp_detectorMask) const;
 	void checkInput(const ProjectionData& dat,
 	                const Histogram3D& histoOut) const;
+	void rebinAllLORs(const Histogram& his, Histogram3D& histoOut,
+	                  const DetectorMask* pp_detectorMask) const;
 
 	const Scanner& mr_scanner3D;
 	std::unique_ptr<Scanner> mp_scanner2DOwned;

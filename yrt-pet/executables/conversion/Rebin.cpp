@@ -103,6 +103,12 @@ int main(int argc, char** argv)
 		    "blocks: use with the distance-driven projector)",
 		    false, io::TypeOfArgument::BOOL, false, rebinGroup);
 
+		registry.registerArgument(
+		    "scale",
+		    "Multiply the output by this factor (e.g. the scan duration in "
+		    "seconds for randoms given in counts per second, such as the RH "
+		    "format)",
+		    false, io::TypeOfArgument::FLOAT, 1.0f, outputGroup);
 		registry.registerArgument("out", "Output 2.5D histogram filename", true,
 		                          io::TypeOfArgument::STRING, "", outputGroup,
 		                          "o");
@@ -299,6 +305,12 @@ int main(int argc, char** argv)
 			{
 				ssrb->rebinAdditive(*dataInput, *histoOut, detmask.get());
 			}
+		}
+
+		const float scale = config.getValue<float>("scale");
+		if (scale != 1.0f)
+		{
+			histoOut->getData() *= scale;
 		}
 
 		std::cout << "Writing 2.5D histogram..." << std::endl;

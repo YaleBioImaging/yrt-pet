@@ -492,8 +492,64 @@ void SSRB::rebinData(const ProjectionData& dat, Histogram3D& histoOut,
 void SSRB::rebinAdditive(const ProjectionData& dat, Histogram3D& histoOut,
                          const DetectorMask* pp_detectorMask) const
 {
+	// Histograms without bins (e.g. randoms from singles rates) give a value
+	// for any detector pair: loop over all the LORs of the 3D scanner
+	const auto* his = dynamic_cast<const Histogram*>(&dat);
+	if (his != nullptr && dat.count() == 0)
+	{
+		rebinAllLORs(*his, histoOut, pp_detectorMask);
+		return;
+	}
 	// The additive terms (in counts) follow the same path as the data
 	rebinData(dat, histoOut, pp_detectorMask);
+}
+
+void SSRB::rebinAllLORs(const Histogram& his, Histogram3D& histoOut,
+                        const DetectorMask* pp_detectorMask) const
+{
+	checkInput(his, histoOut);
+	const auto detMask = gatherMask(pp_detectorMask);
+	const DetectorMask* detMask_ptr = detMask.get();
+
+	const Histogram3DAlias histo3D{mr_scanner3D};
+	float* histoOut_ptr = histoOut.getData().getRawPointer();
+	const Histogram3D* histoOut_constptr = &histoOut;
+	const size_t numBins = histo3D.count();
+	const size_t numThreads = globals::getNumThreads();
+	util::ProgressDisplay progressBar(numBins, 5);
+
+	// Thread 0 processes the first chunk: scale its progress
+	util::parallelForChunked(
+	    numBins, numThreads,
+	    [&](bin_t bin, size_t tid)
+	    {
+		    if (tid == 0)
+		    {
+			    progressBar.progress(bin * numThreads);
+		    }
+		    const det_pair_t detPair = histo3D.getDetPairFromBinId(bin);
+		    const auto [d1, d2] = detPair;
+		    if (detMask_ptr != nullptr &&
+		        (!detMask_ptr->isDetectorEnabled(d1) ||
+		         !detMask_ptr->isDetectorEnabled(d2)))
+		    {
+			    return;
+		    }
+		    if (!isPairAccepted(d1, d2))
+		    {
+			    return;
+		    }
+		    const float value = his.getProjectionValueFromHistogramBin(detPair);
+		    if (value == 0.0f)
+		    {
+			    return;
+		    }
+		    const auto [dv1, dv2] =
+		        getRebinnedDetPair(d1, d2, getPlane(d1, d2));
+		    const bin_t binOut =
+		        histoOut_constptr->getBinIdFromDetPair(dv1, dv2);
+		    atomicAdd(histoOut_ptr + binOut, value);
+	    });
 }
 
 void SSRB::rebinSensitivity(Histogram3D& histoOut,

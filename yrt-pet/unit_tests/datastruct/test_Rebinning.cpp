@@ -7,6 +7,7 @@
 
 #include "../test_utils.hpp"
 #include "yrt-pet/datastruct/image/Image.hpp"
+#include "yrt-pet/datastruct/projection/BinIterator.hpp"
 #include "yrt-pet/datastruct/projection/Histogram3D.hpp"
 #include "yrt-pet/datastruct/projection/ListModeLUT.hpp"
 #include "yrt-pet/datastruct/projection/Rebinning.hpp"
@@ -545,6 +546,77 @@ TEST_CASE("rebinning-sensitivity", "[rebin]")
 		                                  histoFull.count(), 1e-4f));
 		REQUIRE(sumHistogram(histoSparse) > 0.0);
 	}
+}
+
+// Histogram without bins giving s(d1) * s(d2) for any detector pair, like
+// randoms estimated from singles rates
+class ProductHistogram : public yrt::Histogram
+{
+public:
+	ProductHistogram(const yrt::Scanner& scanner, std::vector<float> singles)
+	    : yrt::Histogram(scanner), m_singles(std::move(singles))
+	{
+	}
+	float getProjectionValueFromHistogramBin(
+	    yrt::histo_bin_t histoBinId) const override
+	{
+		const auto [d1, d2] = std::get<yrt::det_pair_t>(histoBinId);
+		return m_singles[d1] * m_singles[d2];
+	}
+	size_t count() const override { return 0; }
+	float getProjectionValue(yrt::bin_t) const override { return 0.0f; }
+	void setProjectionValue(yrt::bin_t, float) override {}
+	yrt::det_id_t getDetector1(yrt::bin_t) const override { return 0; }
+	yrt::det_id_t getDetector2(yrt::bin_t) const override { return 0; }
+	std::unique_ptr<yrt::BinIterator> getBinIter(int, int) const override
+	{
+		return nullptr;
+	}
+
+private:
+	std::vector<float> m_singles;
+};
+
+TEST_CASE("rebinning-additive-all-lors", "[rebin]")
+{
+	// A histogram without bins is rebinned over all the LORs of the 3D
+	// scanner, like a Histogram3D holding the same values
+	auto scanner = yrt::util::test::makeFakeScanner();
+	yrt::SSRB ssrb{*scanner, yrt::RebinParams{4}};
+	const yrt::Histogram3DAlias histo3D{*scanner};
+
+	std::default_random_engine engine(
+	    static_cast<unsigned int>(std::time(nullptr)));
+	std::uniform_real_distribution<float> dist(0.5f, 2.0f);
+	std::vector<float> singles(scanner->getNumDets());
+	for (auto& s : singles)
+	{
+		s = dist(engine);
+	}
+	const ProductHistogram randomsHis{*scanner, singles};
+
+	yrt::Histogram3DOwned randoms3D{*scanner};
+	randoms3D.allocate();
+	for (yrt::bin_t bin = 0; bin < histo3D.count(); bin++)
+	{
+		const auto [d1, d2] = histo3D.getDetPairFromBinId(bin);
+		randoms3D.setProjectionValue(bin, singles[d1] * singles[d2]);
+	}
+
+	yrt::Histogram3DOwned histoRef{ssrb.getScanner2D()};
+	histoRef.allocate();
+	histoRef.clearProjections(0.0f);
+	ssrb.rebinAdditive(randoms3D, histoRef);
+
+	yrt::Histogram3DOwned histo2D{ssrb.getScanner2D()};
+	histo2D.allocate();
+	histo2D.clearProjections(0.0f);
+	ssrb.rebinAdditive(randomsHis, histo2D);
+
+	REQUIRE(sumHistogram(histo2D) > 0.0);
+	REQUIRE(yrt::util::test::allclose(histoRef.getData().getRawPointer(),
+	                                  histo2D.getData().getRawPointer(),
+	                                  histo2D.count(), 1e-4f));
 }
 
 TEST_CASE("rebinning-tof-ignored", "[rebin]")

@@ -516,7 +516,7 @@ void SSRB::rebinAllLORs(const Histogram& his, Histogram3D& histoOut,
 	const Histogram3D* histoOut_constptr = &histoOut;
 	const size_t numBins = histo3D.count();
 	const size_t numThreads = globals::getNumThreads();
-	util::ProgressDisplayMultiThread progressBar(numBins, 5);
+	util::ProgressDisplayMultiThread progressBar(numThreads, numBins, 5);
 
 	// Thread 0 processes the first chunk: scale its progress
 	util::parallelForChunked(

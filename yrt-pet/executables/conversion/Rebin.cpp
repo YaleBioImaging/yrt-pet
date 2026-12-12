@@ -7,12 +7,16 @@
 #include "yrt-pet/datastruct/IO.hpp"
 #include "yrt-pet/datastruct/image/Image.hpp"
 #include "yrt-pet/datastruct/projection/Histogram3D.hpp"
+#include "yrt-pet/datastruct/projection/ListMode.hpp"
+#include "yrt-pet/datastruct/projection/ProjectionList.hpp"
+#include "yrt-pet/datastruct/projection/RandomsHistogram.hpp"
 #include "yrt-pet/datastruct/projection/Rebinning.hpp"
 #include "yrt-pet/datastruct/scanner/DetectorMask.hpp"
 #include "yrt-pet/datastruct/scanner/Scanner.hpp"
 #include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/Globals.hpp"
 #include "yrt-pet/utils/ReconstructionUtils.hpp"
+#include "yrt-pet/utils/Tools.hpp"
 
 #include <cxxopts.hpp>
 #include <iostream>
@@ -40,8 +44,9 @@ int main(int argc, char** argv)
 		registry.registerArgument(
 		    "rebin_type",
 		    "Type of data to rebin. Possible values: data (prompts), additive "
-		    "(randoms or scatter estimates, in counts), sensitivity "
-		    "(multiplicative factors, sensitivity times ACF)",
+		    "(randoms or scatter estimates, in counts), randoms (randoms "
+		    "estimated from the singles rates of a list-mode input), "
+		    "sensitivity (multiplicative factors, sensitivity times ACF)",
 		    true, io::TypeOfArgument::STRING, "", coreGroup, "t");
 
 		registry.registerArgument(
@@ -80,6 +85,12 @@ int main(int argc, char** argv)
 		registry.registerArgument("att", "Attenuation image filename", false,
 		                          io::TypeOfArgument::STRING, "",
 		                          sensitivityGroup);
+		registry.registerArgument(
+		    "att_precorrect",
+		    "Data type: divide each event (or bin) by its ACF, computed from "
+		    "the attenuation image (att), before rebinning. The sensitivity "
+		    "is then rebinned without attenuation",
+		    false, io::TypeOfArgument::BOOL, false, sensitivityGroup);
 		registry.registerArgument(
 		    "precompute_acf",
 		    "Compute the ACF of all the LORs at once by forward projection of "
@@ -157,8 +168,12 @@ int main(int argc, char** argv)
 		}
 
 		const auto scanner_fname = config.getValue<std::string>("scanner");
-		const RebinType rebinType =
-		    getRebinType(config.getValue<std::string>("rebin_type"));
+		// Randoms estimation mode
+		const auto rebinType_name = config.getValue<std::string>("rebin_type");
+		const bool randomsFromSingles = rebinType_name == "randoms";
+		const RebinType rebinType = randomsFromSingles ?
+		                                RebinType::ADDITIVE :
+		                                getRebinType(rebinType_name);
 		const auto input_fname = config.getValue<std::string>("input");
 		const auto input_format = config.getValue<std::string>("format");
 		const auto detmask_fname = config.getValue<std::string>("detmask");
@@ -190,9 +205,14 @@ int main(int argc, char** argv)
 		else
 		{
 			ASSERT_MSG(!input_fname.empty() && !input_format.empty(),
-			           "The data and additive types require an input file "
-			           "and its format");
+			           "The data, additive and randoms types require an "
+			           "input file and its format");
 		}
+		const bool attPrecorrect = config.getValue<bool>("att_precorrect");
+		ASSERT_MSG(!attPrecorrect ||
+		               (rebinType == RebinType::DATA && !att_fname.empty()),
+		           "att_precorrect requires the data type and an attenuation "
+		           "image (att)");
 
 		globals::setNumThreads(config.getValue<int>("num_threads"));
 		std::cout << "Initializing scanner..." << std::endl;
@@ -295,14 +315,60 @@ int main(int argc, char** argv)
 			std::unique_ptr<ProjectionData> dataInput = io::openProjectionData(
 			    input_fname, input_format, *scanner, config.getAllArguments());
 
-			std::cout << "Rebinning " << getRebinTypeName(rebinType) << "..."
-			          << std::endl;
-			if (rebinType == RebinType::DATA)
+			if (randomsFromSingles)
 			{
+				auto* listMode = dynamic_cast<ListMode*>(dataInput.get());
+				ASSERT_MSG(listMode != nullptr,
+				           "The randoms type requires a list-mode input");
+				std::cout << "Estimating randoms from the singles rates..."
+				          << std::endl;
+				// Randoms rates in counts per second
+				RandomsHistogram randomsHis{*scanner,
+				                            listMode->getRandomsTimeWindow()};
+				randomsHis.populateFromListMode(*listMode);
+				float scanDuration_s =
+				    static_cast<float>(listMode->getScanDuration()) / 1000.0f;
+				std::cout << "Scan duration: " << scanDuration_s << " s"
+				          << std::endl;
+				std::cout << "Rebinning randoms..." << std::endl;
+				ssrb->rebinAdditive(randomsHis, *histoOut, detmask.get());
+				histoOut->getData() *= scanDuration_s;
+			}
+			else if (attPrecorrect)
+			{
+				// Value of each event (or bin) divided by its ACF
+				std::cout << "Computing the ACF of the input data..."
+				          << std::endl;
+				ImageOwned attImg{att_fname};
+				ProjectionListOwned dataPrecorrected{dataInput.get()};
+				dataPrecorrected.allocate();
+				dataPrecorrected.clearProjections(0.0f);
+				util::forwProject(*scanner, attImg, dataPrecorrected,
+				                  ProjectorType::SIDDON,
+				                  config.getValue<bool>("gpu"));
+				const ProjectionData* dataInput_ptr = dataInput.get();
+				dataPrecorrected.operationOnEachBinParallel(
+				    [&dataPrecorrected, dataInput_ptr](bin_t bin) -> float
+				    {
+					    const float acf = util::getAttenuationCoefficientFactor(
+					        dataPrecorrected.getProjectionValue(bin));
+					    return acf > 0.0f ?
+					               dataInput_ptr->getProjectionValue(bin) /
+					                   acf :
+					               0.0f;
+				    });
+				std::cout << "Rebinning attenuation-corrected data..."
+				          << std::endl;
+				ssrb->rebinData(dataPrecorrected, *histoOut, detmask.get());
+			}
+			else if (rebinType == RebinType::DATA)
+			{
+				std::cout << "Rebinning data..." << std::endl;
 				ssrb->rebinData(*dataInput, *histoOut, detmask.get());
 			}
 			else
 			{
+				std::cout << "Rebinning additive..." << std::endl;
 				ssrb->rebinAdditive(*dataInput, *histoOut, detmask.get());
 			}
 		}

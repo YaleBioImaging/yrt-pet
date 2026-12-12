@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <fstream>
 #include <iomanip>
 #include <mutex>
@@ -112,6 +113,39 @@ namespace yrt
 
 namespace
 {
+// Stop at the first exception and rethrow
+template <typename Func>
+void parallelForSafe(size_t total, size_t numThreads, Func fn)
+{
+	std::atomic<bool> failed{false};
+	std::exception_ptr error = nullptr;
+	std::mutex errorMutex;
+	util::parallelForChunked(total, numThreads,
+	                         [&](size_t i, size_t tid)
+	                         {
+		                         if (failed.load(std::memory_order_relaxed))
+		                         {
+			                         return;
+		                         }
+		                         try
+		                         {
+			                         fn(i, tid);
+		                         }
+		                         catch (...)
+		                         {
+			                         std::lock_guard lock{errorMutex};
+			                         if (!failed.exchange(true))
+			                         {
+				                         error = std::current_exception();
+			                         }
+		                         }
+	                         });
+	if (error != nullptr)
+	{
+		std::rethrow_exception(error);
+	}
+}
+
 void atomicAdd(float* ptr, float value)
 {
 	std::atomic_ref<float> ref(*ptr);
@@ -456,37 +490,39 @@ void SSRB::rebinData(const ProjectionData& dat, Histogram3D& histoOut,
 	float* histoOut_ptr = histoOut.getData().getRawPointer();
 	const Histogram3D* histoOut_constptr = &histoOut;
 	const size_t numBins = dat.count();
+	if (numBins == 0)
+	{
+		return;
+	}
 	const size_t numThreads = globals::getNumThreads();
 	util::ProgressDisplayMultiThread progressBar(numThreads, numBins, 5);
 
-	// Thread 0 processes the first chunk: scale its progress
-	util::parallelForChunked(
-	    numBins, numThreads,
-	    [&](bin_t bin, size_t tid)
-	    {
-		    progressBar.incrementProgress(tid);
-		    const float value = dat.getProjectionValue(bin);
-		    if (value == 0.0f)
-		    {
-			    return;
-		    }
-		    const auto [d1, d2] = dat.getDetectorPair(bin);
-		    if (detMask_ptr != nullptr &&
-		        (!detMask_ptr->isDetectorEnabled(d1) ||
-		         !detMask_ptr->isDetectorEnabled(d2)))
-		    {
-			    return;
-		    }
-		    if (!isPairAccepted(d1, d2))
-		    {
-			    return;
-		    }
-		    const auto [dv1, dv2] =
-		        getRebinnedDetPair(d1, d2, getPlane(d1, d2));
-		    const bin_t binOut =
-		        histoOut_constptr->getBinIdFromDetPair(dv1, dv2);
-		    atomicAdd(histoOut_ptr + binOut, value);
-	    });
+	parallelForSafe(numBins, numThreads,
+	                [&](bin_t bin, size_t tid)
+	                {
+		                progressBar.incrementProgress(tid);
+		                const float value = dat.getProjectionValue(bin);
+		                if (value == 0.0f)
+		                {
+			                return;
+		                }
+		                const auto [d1, d2] = dat.getDetectorPair(bin);
+		                if (detMask_ptr != nullptr &&
+		                    (!detMask_ptr->isDetectorEnabled(d1) ||
+		                     !detMask_ptr->isDetectorEnabled(d2)))
+		                {
+			                return;
+		                }
+		                if (!isPairAccepted(d1, d2))
+		                {
+			                return;
+		                }
+		                const auto [dv1, dv2] =
+		                    getRebinnedDetPair(d1, d2, getPlane(d1, d2));
+		                const bin_t binOut =
+		                    histoOut_constptr->getBinIdFromDetPair(dv1, dv2);
+		                atomicAdd(histoOut_ptr + binOut, value);
+	                });
 }
 
 void SSRB::rebinAdditive(const ProjectionData& dat, Histogram3D& histoOut,
@@ -515,38 +551,42 @@ void SSRB::rebinAllLORs(const Histogram& his, Histogram3D& histoOut,
 	float* histoOut_ptr = histoOut.getData().getRawPointer();
 	const Histogram3D* histoOut_constptr = &histoOut;
 	const size_t numBins = histo3D.count();
+	if (numBins == 0)
+	{
+		return;
+	}
 	const size_t numThreads = globals::getNumThreads();
 	util::ProgressDisplayMultiThread progressBar(numThreads, numBins, 5);
 
-	// Thread 0 processes the first chunk: scale its progress
-	util::parallelForChunked(
-	    numBins, numThreads,
-	    [&](bin_t bin, size_t tid)
-	    {
-		    progressBar.incrementProgress(tid);
-		    const det_pair_t detPair = histo3D.getDetPairFromBinId(bin);
-		    const auto [d1, d2] = detPair;
-		    if (detMask_ptr != nullptr &&
-		        (!detMask_ptr->isDetectorEnabled(d1) ||
-		         !detMask_ptr->isDetectorEnabled(d2)))
-		    {
-			    return;
-		    }
-		    if (!isPairAccepted(d1, d2))
-		    {
-			    return;
-		    }
-		    const float value = his.getProjectionValueFromHistogramBin(detPair);
-		    if (value == 0.0f)
-		    {
-			    return;
-		    }
-		    const auto [dv1, dv2] =
-		        getRebinnedDetPair(d1, d2, getPlane(d1, d2));
-		    const bin_t binOut =
-		        histoOut_constptr->getBinIdFromDetPair(dv1, dv2);
-		    atomicAdd(histoOut_ptr + binOut, value);
-	    });
+	parallelForSafe(numBins, numThreads,
+	                [&](bin_t bin, size_t tid)
+	                {
+		                progressBar.incrementProgress(tid);
+		                const det_pair_t detPair =
+		                    histo3D.getDetPairFromBinId(bin);
+		                const auto [d1, d2] = detPair;
+		                if (detMask_ptr != nullptr &&
+		                    (!detMask_ptr->isDetectorEnabled(d1) ||
+		                     !detMask_ptr->isDetectorEnabled(d2)))
+		                {
+			                return;
+		                }
+		                if (!isPairAccepted(d1, d2))
+		                {
+			                return;
+		                }
+		                const float value =
+		                    his.getProjectionValueFromHistogramBin(detPair);
+		                if (value == 0.0f)
+		                {
+			                return;
+		                }
+		                const auto [dv1, dv2] =
+		                    getRebinnedDetPair(d1, d2, getPlane(d1, d2));
+		                const bin_t binOut =
+		                    histoOut_constptr->getBinIdFromDetPair(dv1, dv2);
+		                atomicAdd(histoOut_ptr + binOut, value);
+	                });
 }
 
 void SSRB::rebinSensitivity(Histogram3D& histoOut,
@@ -607,11 +647,14 @@ void SSRB::rebinSensitivity(Histogram3D& histoOut,
 	float* histoOut_ptr = histoOut.getData().getRawPointer();
 	const Histogram3D* histoOut_constptr = &histoOut;
 	const size_t numBins = lorSource->count();
+	if (numBins == 0)
+	{
+		return;
+	}
 	const size_t numThreads = globals::getNumThreads();
 	util::ProgressDisplayMultiThread progressBar(numThreads, numBins, 5);
 
-	// Thread 0 processes the first chunk: scale its progress
-	util::parallelForChunked(
+	parallelForSafe(
 	    numBins, numThreads,
 	    [&](bin_t bin, size_t tid)
 	    {

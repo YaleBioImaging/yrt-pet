@@ -20,8 +20,56 @@ namespace yrt
 {
 void py_setup_io(py::module& m)
 {
-	m.def("openProjectionData", &io::openProjectionData, "input_fname"_a,
-	      "input_format"_a, "scanner"_a, "plugin_options"_a);
+	m.def(
+	    "openProjectionData",
+	    [](const std::string& input_fname, const std::string& input_format,
+	       const Scanner& scanner, const py::dict& pluginOptions)
+	    {
+		    // Every option of the format is given (unset unless in the
+		    // dictionary), converted to its declared type (a Python bool
+		    // would otherwise become an int). Other keys are ignored, as in
+		    // the executables
+		    const auto allOptions =
+		        plugin::PluginRegistry::instance().getAllOptions();
+		    const auto formatOptions =
+		        allOptions.find(util::toUpper(input_format));
+		    io::OptionsResult options;
+		    if (formatOptions != allOptions.end())
+		    {
+			    for (const auto& [name, info] : formatOptions->second)
+			    {
+				    options[name] = std::monostate{};
+				    if (!pluginOptions.contains(name))
+				    {
+					    continue;
+				    }
+				    const py::handle value = pluginOptions[name.c_str()];
+				    switch (std::get<1>(info))
+				    {
+				    case io::TypeOfArgument::STRING:
+					    options[name] = value.cast<std::string>();
+					    break;
+				    case io::TypeOfArgument::INT:
+					    options[name] = value.cast<int>();
+					    break;
+				    case io::TypeOfArgument::FLOAT:
+					    options[name] = value.cast<float>();
+					    break;
+				    case io::TypeOfArgument::BOOL:
+					    options[name] = value.cast<bool>();
+					    break;
+				    case io::TypeOfArgument::VECTOR_OF_STRINGS:
+					    options[name] = value.cast<std::vector<std::string>>();
+					    break;
+				    default: break;
+				    }
+			    }
+		    }
+		    return io::openProjectionData(input_fname, input_format, scanner,
+		                                  options);
+	    },
+	    "input_fname"_a, "input_format"_a, "scanner"_a,
+	    "plugin_options"_a = py::dict());
 	m.def("getProjector", io::getProjector, "projector_name"_a);
 	m.def("possibleFormats", io::possibleFormats);
 }

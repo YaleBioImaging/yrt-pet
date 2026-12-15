@@ -78,7 +78,7 @@ void py_setup_scatterestimator(py::module& m)
 	             "tails_mask"_a,
 	             "mask_width"_a =
 	                 scatter::ScatterEstimator::DefaultScatterTailsMaskWidth);
-	c.def("computePromptsAndRandomsInScatterSpace",
+	c.def("computePromptsInScatterSpace",
 	      &scatter::ScatterEstimator::computePromptsInScatterSpace);
 	c.def(
 	    "computeSensitivityAndRandomsInScatterSpace",

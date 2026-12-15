@@ -29,9 +29,9 @@ void py_setup_scatterestimator(py::module& m)
 	auto c = py::class_<scatter::ScatterEstimator>(m, "ScatterEstimator");
 	c.def(py::init<const Scanner&, const Image&, const Image&,
 	               const ProjectionData&, size_t, size_t, size_t,
-	               const Histogram*, const Histogram*, timestamp_t, int,
-	               size_t, float, float, float, float, const std::string&, bool,
-	               bool, float>(),
+	               const Histogram*, const Histogram*, timestamp_t, int, size_t,
+	               float, float, float, float, const std::string&, bool, bool,
+	               float>(),
 	      "scanner"_a, "lambda"_a, "mu"_a, "prompts"_a, "num_tof_bins"_a,
 	      "num_planes"_a, "num_angles"_a, "randoms_his"_a = nullptr,
 	      "sensitivity_his"_a = nullptr, "scan_duration_s"_a = 0,
@@ -89,13 +89,20 @@ void py_setup_scatterestimator(py::module& m)
 	// Getters
 	c.def("getScatterEstimate", &scatter::ScatterEstimator::getScatterEstimate);
 	c.def("getPromptsInScatterSpace",
-	      &scatter::ScatterEstimator::getPromptsInScatterSpace);
+	      &scatter::ScatterEstimator::getPromptsInScatterSpace,
+	      py::return_value_policy::reference_internal);
 	c.def("getRandomsInScatterSpace",
-	      &scatter::ScatterEstimator::getRandomsInScatterSpace);
+	      &scatter::ScatterEstimator::getRandomsInScatterSpace,
+	      py::return_value_policy::reference_internal);
+	c.def("getSensitivityInScatterSpace",
+	      &scatter::ScatterEstimator::getSensitivityInScatterSpace,
+	      py::return_value_policy::reference_internal);
 	c.def("getInsideMaskInScatterSpace",
-	      &scatter::ScatterEstimator::getInsideMaskInScatterSpace);
+	      &scatter::ScatterEstimator::getInsideMaskInScatterSpace,
+	      py::return_value_policy::reference_internal);
 	c.def("getTailInScatterSpace",
-	      &scatter::ScatterEstimator::getTailInScatterSpace);
+	      &scatter::ScatterEstimator::getTailInScatterSpace,
+	      py::return_value_policy::reference_internal);
 	c.def("useRandomsEstimates",
 	      &scatter::ScatterEstimator::useRandomsEstimates);
 	c.def("useSensitivity", &scatter::ScatterEstimator::useSensitivity);
@@ -740,6 +747,11 @@ const ScatterSpace& ScatterEstimator::getPromptsInScatterSpace() const
 const ScatterSpace& ScatterEstimator::getRandomsInScatterSpace() const
 {
 	return *mp_randoms_scs;
+}
+
+const ScatterSpace& ScatterEstimator::getSensitivityInScatterSpace() const
+{
+	return *mp_sensitivity_scs;
 }
 
 const ScatterSpace& ScatterEstimator::getInsideMaskInScatterSpace() const

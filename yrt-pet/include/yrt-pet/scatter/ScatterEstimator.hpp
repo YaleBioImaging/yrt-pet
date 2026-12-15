@@ -71,6 +71,7 @@ public:
 	const ScatterSpace& getScatterEstimate() const;
 	const ScatterSpace& getPromptsInScatterSpace() const;
 	const ScatterSpace& getRandomsInScatterSpace() const;
+	const ScatterSpace& getSensitivityInScatterSpace() const;
 	const ScatterSpace& getInsideMaskInScatterSpace() const;
 	const ScatterSpace& getTailInScatterSpace() const;
 	bool useRandomsEstimates() const;

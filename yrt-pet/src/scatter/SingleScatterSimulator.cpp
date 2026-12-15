@@ -69,6 +69,11 @@ SingleScatterSimulator::SingleScatterSimulator(
       mr_mu(pr_mu),
       mr_lambda(pr_lambda)
 {
+	ASSERT_MSG(mr_mu.isMemoryValid(),
+	           "The attenuation image is not allocated.");
+	ASSERT_MSG(mr_lambda.isMemoryValid(),
+	           "The activity image is not allocated.");
+
 	const ImageParams& mu_params = mr_mu.getParams();
 	// YP low level discriminatory energy
 	m_energyLLD = mr_scanner.energyLLD;

@@ -34,7 +34,7 @@ void py_setup_scatterestimator(py::module& m)
 	               bool, float>(),
 	      "scanner"_a, "lambda"_a, "mu"_a, "prompts"_a, "num_tof_bins"_a,
 	      "num_planes"_a, "num_angles"_a, "randoms_his"_a = nullptr,
-	      "sensitivity_his"_a = nullptr, "scan_duration"_a = 0,
+	      "sensitivity_his"_a = nullptr, "scan_duration_s"_a = 0,
 	      "seedi"_a = scatter::SingleScatterSimulator::DefaultSeed,
 	      "scatter_tails_mask_width"_a =
 	          scatter::ScatterEstimator::DefaultScatterTailsMaskWidth,
@@ -706,7 +706,7 @@ float ScatterEstimator::computeTailFittingFactor() const
 		alphaDenominator += alphaDenominatorSumPerThread[threadId];
 	}
 
-	// The denominator should be scaled by the scan duration
+	// The denominator should be scaled by the scan duration in seconds
 	alphaDenominator *= m_scanDuration;
 
 	const float fac = alphaNumerator / alphaDenominator;

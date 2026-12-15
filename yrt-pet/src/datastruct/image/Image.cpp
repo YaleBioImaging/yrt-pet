@@ -198,6 +198,8 @@ Image::Image(const ImageParams& imgParams) : ImageBase(imgParams) {}
 
 void Image::fill(float initValue)
 {
+	ASSERT_MSG(isMemoryValid(),
+	           "The image is not allocated in memory, cannot be filled");
 	mp_array->fill(initValue);
 }
 

@@ -29,7 +29,7 @@ void py_setup_scatterestimator(py::module& m)
 	auto c = py::class_<scatter::ScatterEstimator>(m, "ScatterEstimator");
 	c.def(py::init<const Scanner&, const Image&, const Image&,
 	               const ProjectionData&, size_t, size_t, size_t,
-	               const Histogram3D*, const Histogram3D*, timestamp_t, int,
+	               const Histogram*, const Histogram*, timestamp_t, int,
 	               size_t, float, float, float, float, const std::string&, bool,
 	               bool, float>(),
 	      "scanner"_a, "lambda"_a, "mu"_a, "prompts"_a, "num_tof_bins"_a,

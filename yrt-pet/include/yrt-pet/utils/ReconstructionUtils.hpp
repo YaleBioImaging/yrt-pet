@@ -31,12 +31,12 @@ size_t compareListModes(const ListMode& lm1, const ListMode& lm2);
 std::tuple<timestamp_t, timestamp_t>
     getFullTimeRange(const LORMotion& lorMotion);
 
-template <bool RequiresAtomic, bool PrintProgress = true>
+template <bool PrintProgress = true>
 void convertToHistogram3D(const ProjectionData& pr_dat,
                           Histogram3D& pr_histoOut,
                           const DetectorMask* pp_detectorMask = nullptr);
 
-template <bool RequiresAtomic, bool PrintProgress = true>
+template <bool PrintProgress = true>
 std::unique_ptr<Histogram3DOwned>
     convertToHistogram3D(const ProjectionData& dat,
                          const DetectorMask* detectorMask = nullptr);

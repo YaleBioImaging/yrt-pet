@@ -6,6 +6,7 @@
 #include "yrt-pet/utils/ReconstructionUtils.hpp"
 
 #include "yrt-pet/datastruct/IO.hpp"
+#include "yrt-pet/datastruct/projection/Histogram.hpp"
 #include "yrt-pet/datastruct/projection/Histogram3D.hpp"
 #include "yrt-pet/datastruct/projection/LORMotion.hpp"
 #include "yrt-pet/datastruct/projection/ListModeLUT.hpp"
@@ -47,42 +48,35 @@ void py_setup_reconstructionutils(pybind11::module& m)
 	    "convertToHistogram3D",
 	    [](const Histogram& dat, Histogram3D& histoOut,
 	       const DetectorMask* detectorMask)
-	    {
-		    util::convertToHistogram3D<false, true>(dat, histoOut,
-		                                            detectorMask);
-	    },
+	    { util::convertToHistogram3D<true>(dat, histoOut, detectorMask); },
 	    "histo_input"_a, "histo_out"_a, "detector_mask"_a = nullptr);
 	m.def(
 	    "convertToHistogram3D",
 	    [](const ListMode& dat, Histogram3D& histoOut,
 	       const DetectorMask* detectorMask)
-	    {
-		    util::convertToHistogram3D<true, true>(dat, histoOut, detectorMask);
-	    },
+	    { util::convertToHistogram3D<true>(dat, histoOut, detectorMask); },
 	    "listmode_input"_a, "histo_out"_a, "detector_mask"_a = nullptr);
 	m.def(
 	    "convertToHistogram3D",
 	    [](const ProjectionList& dat, Histogram3D& histoOut,
 	       const DetectorMask* detectorMask)
-	    {
-		    util::convertToHistogram3D<true, true>(dat, histoOut, detectorMask);
-	    },
+	    { util::convertToHistogram3D<true>(dat, histoOut, detectorMask); },
 	    "projectionlist_input"_a, "histo_out"_a, "detector_mask"_a = nullptr);
 
 	m.def(
 	    "convertToHistogram3D",
 	    [](const Histogram& dat, const DetectorMask* detectorMask)
-	    { return util::convertToHistogram3D<false, true>(dat, detectorMask); },
+	    { return util::convertToHistogram3D<true>(dat, detectorMask); },
 	    "histo_input"_a, "detector_mask"_a = nullptr);
 	m.def(
 	    "convertToHistogram3D",
 	    [](const ListMode& dat, const DetectorMask* detectorMask)
-	    { return util::convertToHistogram3D<true, true>(dat, detectorMask); },
+	    { return util::convertToHistogram3D<true>(dat, detectorMask); },
 	    "listmode_input"_a, "detector_mask"_a = nullptr);
 	m.def(
 	    "convertToHistogram3D",
 	    [](const ProjectionList& dat, const DetectorMask* detectorMask)
-	    { return util::convertToHistogram3D<true, true>(dat, detectorMask); },
+	    { return util::convertToHistogram3D<true>(dat, detectorMask); },
 	    "projectionlist_input"_a, "detector_mask"_a = nullptr);
 
 	m.def("convertToListModeLUT", &util::convertToListModeLUT<true>,
@@ -435,8 +429,7 @@ std::tuple<timestamp_t, timestamp_t>
 }
 
 // Helper function
-template <bool RequiresAtomicAccumulation, bool UseDetectorMask,
-          bool PrintProgress>
+template <bool UseDetectorMask, bool PrintProgress>
 void convertToHistogram3DInternal(const ProjectionData& dat,
                                   Histogram3D& histoOut,
                                   const DetectorMask* detectorMask)
@@ -491,20 +484,87 @@ void convertToHistogram3DInternal(const ProjectionData& dat,
 
 			    const bin_t histoBin =
 			        histoOut_constptr->getBinIdFromDetPair(d1, d2);
-			    if constexpr (RequiresAtomicAccumulation)
-			    {
-				    std::atomic_ref<float> outRef(histoDataPointer[histoBin]);
-				    outRef += projValue;
-			    }
-			    else
-			    {
-				    histoDataPointer[histoBin] += projValue;
-			    }
+			    std::atomic_ref<float> outRef(histoDataPointer[histoBin]);
+			    outRef += projValue;
 		    }
 	    });
 }
 
-template <bool RequiresAtomic, bool PrintProgress>
+// Helper function: loop over the output histogram bins and fetch each value
+// from the input histogram. Each output bin is written by exactly one
+// iteration, so no atomics are needed.
+template <bool UseDetectorMask, bool PrintProgress>
+void convertHistogramToHistogram3DInternal(const Histogram& histoIn,
+                                           Histogram3D& histoOut,
+                                           const DetectorMask* detectorMask)
+{
+	float* histoDataPointer = histoOut.getData().getRawPointer();
+	const size_t numOutBins = histoOut.count();
+
+	if constexpr (UseDetectorMask)
+	{
+		ASSERT(detectorMask != nullptr);
+	}
+
+	ProgressDisplay progressBar(numOutBins, 5);
+
+	const Histogram3D* histoOut_constptr = &histoOut;
+	const Histogram* histoIn_constptr = &histoIn;
+	util::parallelForChunked(
+	    numOutBins, globals::getNumThreads(),
+	    [&progressBar, histoIn_constptr, histoOut_constptr, histoDataPointer,
+	     detectorMask](bin_t outBin, size_t tid)
+	    {
+		    if constexpr (PrintProgress)
+		    {
+			    if (tid == 0)
+			    {
+				    progressBar.progress(outBin);
+			    }
+		    }
+
+		    const auto [d1, d2] = histoOut_constptr->getDetectorPair(outBin);
+		    if (d1 == d2)
+		    {
+			    histoDataPointer[outBin] = 0.0f;
+			    return;
+		    }
+
+		    if constexpr (UseDetectorMask)
+		    {
+			    if (detectorMask->checkDetector(d1) ||
+			        detectorMask->checkDetector(d2))
+			    {
+				    histoDataPointer[outBin] = 0.0f;
+				    return;
+			    }
+		    }
+
+		    histoDataPointer[outBin] =
+		        histoIn_constptr->getProjectionValueFromHistogramBin(
+		            det_pair_t{d1, d2});
+	    });
+}
+
+// Dispatch to the right helper depending on the input type
+template <bool UseDetectorMask, bool PrintProgress>
+void convertToHistogram3DInternal(const ProjectionData& dat,
+                                  Histogram3D& histoOut,
+                                  const DetectorMask* detectorMask)
+{
+	if (const auto* histoIn = dynamic_cast<const Histogram*>(&dat))
+	{
+		convertHistogramToHistogram3DInternal<UseDetectorMask, PrintProgress>(
+		    *histoIn, histoOut, detectorMask);
+	}
+	else
+	{
+		convertListModeToHistogram3DInternal<UseDetectorMask, PrintProgress>(
+		    dat, histoOut, detectorMask);
+	}
+}
+
+template <bool PrintProgress>
 void convertToHistogram3D(const ProjectionData& pr_dat,
                           Histogram3D& pr_histoOut,
                           const DetectorMask* pp_detectorMask)
@@ -530,29 +590,21 @@ void convertToHistogram3D(const ProjectionData& pr_dat,
 	if (detMask->areAllDetectorsEnabled())
 	{
 		// Do not use a detector mask
-		convertToHistogram3DInternal<RequiresAtomic, false, PrintProgress>(
-		    pr_dat, pr_histoOut, nullptr);
+		convertToHistogram3DInternal<false, PrintProgress>(pr_dat, pr_histoOut,
+		                                                   nullptr);
 	}
 	else
 	{
-		convertToHistogram3DInternal<RequiresAtomic, true, PrintProgress>(
-		    pr_dat, pr_histoOut, detMask.get());
+		convertToHistogram3DInternal<true, PrintProgress>(pr_dat, pr_histoOut,
+		                                                  detMask.get());
 	}
 }
-template void convertToHistogram3D<true, true>(const ProjectionData&,
-                                               Histogram3D&,
-                                               const DetectorMask*);
-template void convertToHistogram3D<false, true>(const ProjectionData&,
-                                                Histogram3D&,
-                                                const DetectorMask*);
-template void convertToHistogram3D<true, false>(const ProjectionData&,
-                                                Histogram3D&,
-                                                const DetectorMask*);
-template void convertToHistogram3D<false, false>(const ProjectionData&,
-                                                 Histogram3D&,
-                                                 const DetectorMask*);
+template void convertToHistogram3D<true>(const ProjectionData&, Histogram3D&,
+                                         const DetectorMask*);
+template void convertToHistogram3D<false>(const ProjectionData&, Histogram3D&,
+                                          const DetectorMask*);
 
-template <bool RequiresAtomic, bool PrintProgress>
+template <bool PrintProgress>
 std::unique_ptr<Histogram3DOwned>
     convertToHistogram3D(const ProjectionData& dat,
                          const DetectorMask* detectorMask)
@@ -561,22 +613,15 @@ std::unique_ptr<Histogram3DOwned>
 	auto histogram3D = std::make_unique<Histogram3DOwned>(scanner);
 	histogram3D->allocate();
 	histogram3D->clearProjections(0);
-	convertToHistogram3D<RequiresAtomic, PrintProgress>(dat, *histogram3D,
-	                                                    detectorMask);
+	convertToHistogram3D<PrintProgress>(dat, *histogram3D, detectorMask);
 	return histogram3D;
 }
 template std::unique_ptr<Histogram3DOwned>
-    convertToHistogram3D<true, true>(const ProjectionData& dat,
-                                     const DetectorMask* detectorMask);
+    convertToHistogram3D<true>(const ProjectionData& dat,
+                               const DetectorMask* detectorMask);
 template std::unique_ptr<Histogram3DOwned>
-    convertToHistogram3D<false, true>(const ProjectionData& dat,
-                                      const DetectorMask* detectorMask);
-template std::unique_ptr<Histogram3DOwned>
-    convertToHistogram3D<true, false>(const ProjectionData& dat,
-                                      const DetectorMask* detectorMask);
-template std::unique_ptr<Histogram3DOwned>
-    convertToHistogram3D<false, false>(const ProjectionData& dat,
-                                       const DetectorMask* detectorMask);
+    convertToHistogram3D<false>(const ProjectionData& dat,
+                                const DetectorMask* detectorMask);
 
 template <bool PrintProgress>
 std::unique_ptr<ListModeLUTOwned>

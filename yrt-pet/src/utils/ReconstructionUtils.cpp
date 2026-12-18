@@ -428,11 +428,12 @@ std::tuple<timestamp_t, timestamp_t>
 	        startingTimestampLastFrame + duration2ndToLastFrame};
 }
 
-// Helper function
+// Helper function: loop over the input events (list-mode or any other
+// ProjectionData) and accumulate each one into the output histogram
 template <bool UseDetectorMask, bool PrintProgress>
-void convertToHistogram3DInternal(const ProjectionData& dat,
-                                  Histogram3D& histoOut,
-                                  const DetectorMask* detectorMask)
+void convertListModeToHistogram3DInternal(const ProjectionData& dat,
+                                          Histogram3D& histoOut,
+                                          const DetectorMask* detectorMask)
 {
 	float* histoDataPointer = histoOut.getData().getRawPointer();
 	const size_t numDatBins = dat.count();
@@ -458,6 +459,10 @@ void convertToHistogram3DInternal(const ProjectionData& dat,
 				    progressBar.progress(datBin);
 			    }
 		    }
+		    else
+		    {
+			    (void)progressBar;
+		    }
 
 		    const float projValue = dat_constptr->getProjectionValue(datBin);
 		    if (projValue > 0)
@@ -480,6 +485,10 @@ void convertToHistogram3DInternal(const ProjectionData& dat,
 					    // Continue to next event
 					    return;
 				    }
+			    }
+			    else
+			    {
+				    (void)detectorMask;
 			    }
 
 			    const bin_t histoBin =
@@ -522,6 +531,10 @@ void convertHistogramToHistogram3DInternal(const Histogram& histoIn,
 				    progressBar.progress(outBin);
 			    }
 		    }
+		    else
+		    {
+			    (void)progressBar;
+		    }
 
 		    const auto [d1, d2] = histoOut_constptr->getDetectorPair(outBin);
 		    if (d1 == d2)
@@ -538,6 +551,10 @@ void convertHistogramToHistogram3DInternal(const Histogram& histoIn,
 				    histoDataPointer[outBin] = 0.0f;
 				    return;
 			    }
+		    }
+		    else
+		    {
+			    (void)detectorMask;
 		    }
 
 		    histoDataPointer[outBin] =
@@ -650,6 +667,10 @@ std::unique_ptr<ListModeLUTOwned>
 			    {
 				    progressBar.progress(evId);
 			    }
+		    }
+		    else
+		    {
+			    (void)progressBar;
 		    }
 
 		    lmOut->setTimestampOfEvent(evId, lm.getTimestamp(evId));

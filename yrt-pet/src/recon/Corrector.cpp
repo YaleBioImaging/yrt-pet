@@ -5,6 +5,7 @@
 
 #include "yrt-pet/recon/Corrector.hpp"
 
+#include "yrt-pet/geometry/Constants.hpp"
 #include "yrt-pet/operators/ProjectorSiddon.hpp"
 #include "yrt-pet/scatter/ScatterEstimator.hpp"
 #include "yrt-pet/utils/Assert.hpp"
@@ -19,6 +20,9 @@ Corrector::Corrector(const Scanner& pr_scanner)
     : mr_scanner(pr_scanner),
       mp_randoms(nullptr),
       mp_scatter(nullptr),
+      m_isScatterSCS(false),
+      mp_scatterTOF(nullptr),
+      m_useTOF(false),
       mp_acf(nullptr),
       mp_attenuationImage(nullptr),
       mp_inVivoAcf(nullptr),
@@ -186,6 +190,24 @@ void Corrector::setScatterHistogram(const Histogram* pp_scatter)
 	//  require the application of the sensitivity into the scatter estimates
 	const auto scatterAsSCS = dynamic_cast<const ScatterSpace*>(mp_scatter);
 	m_isScatterSCS = scatterAsSCS != nullptr;
+
+	// A scatter-space with TOF bins is read differently (per event TOF value
+	//  or integrated over TOF)
+	mp_scatterTOF = nullptr;
+	if (scatterAsSCS != nullptr && scatterAsSCS->getNumTOFBins() > 1)
+	{
+		mp_scatterTOF = scatterAsSCS;
+	}
+}
+
+void Corrector::setTOF(bool useTOF)
+{
+	m_useTOF = useTOF;
+}
+
+bool Corrector::usesTOF() const
+{
+	return m_useTOF;
 }
 
 void Corrector::setAttenuationImage(const Image* pp_attenuationImage)
@@ -441,15 +463,24 @@ void Corrector::precomputeScatterEstimates(const ProjectionData& measurements)
 	float* scatterEstimatesPtr = mp_scatterEstimates->getRawPointer();
 
 	const bin_t numBins = measurements.count();
-	std::cout << "Gathering scatter estimates..." << std::endl;
+	std::cout << "Gathering scatter estimates";
+	if (mp_scatterTOF != nullptr)
+	{
+		if (m_useTOF && measurements.hasTOF())
+		{
+			std::cout << " (TOF scatter-space, using the TOF of each event)";
+		}
+		else
+		{
+			std::cout << " (TOF scatter-space, integrated over TOF)";
+		}
+	}
+	std::cout << "..." << std::endl;
 
 	util::parallelForChunked(
 	    numBins, globals::getNumThreads(),
 	    [&measurements, scatterEstimatesPtr, this](bin_t bin, size_t /*tid*/)
-	    {
-		    const histo_bin_t histoBin = measurements.getHistogramBin(bin);
-		    scatterEstimatesPtr[bin] = getScatterEstimate(histoBin);
-	    });
+	    { scatterEstimatesPtr[bin] = getScatterEstimate(measurements, bin); });
 }
 
 void Corrector::precomputeInVivoAttenuationFactors(
@@ -579,12 +610,37 @@ float Corrector::getRandomsEstimate(const ProjectionData& measurements,
 	return measurements.getRandomsEstimate(binId);
 }
 
-float Corrector::getScatterEstimate(const histo_bin_t& histoBin) const
+float Corrector::getScatterEstimate(const ProjectionData& measurements,
+                                    bin_t binId) const
 {
 	if (mp_scatter != nullptr)
 	{
-		float scatterEstimate =
-		    mp_scatter->getProjectionValueFromHistogramBin(histoBin);
+		const histo_bin_t histoBin = measurements.getHistogramBin(binId);
+
+		float scatterEstimate;
+		if (mp_scatterTOF != nullptr)
+		{
+			// The TOF bin is built only here. The other corrections (and the
+			//  sensitivity below) keep the non-TOF histogram bin, since
+			//  histograms like Histogram3D do not accept TOF bins.
+			const det_pair_t detPair = measurements.getDetectorPair(binId);
+			if (m_useTOF && measurements.hasTOF())
+			{
+				const float tof_ps = measurements.getTOFValue(binId);
+				scatterEstimate = mp_scatterTOF->getProjectionValueFromHistogramBin(
+				    det_pair_tof_t{detPair.d1, detPair.d2, tof_ps});
+			}
+			else
+			{
+				scatterEstimate =
+				    getTOFIntegratedScatter(detPair.d1, detPair.d2);
+			}
+		}
+		else
+		{
+			scatterEstimate =
+			    mp_scatter->getProjectionValueFromHistogramBin(histoBin);
+		}
 
 		// If the scatter histogram given is a downsampled scatter-space, we
 		//  must apply the sensitivity
@@ -595,6 +651,29 @@ float Corrector::getScatterEstimate(const histo_bin_t& histoBin) const
 		return scatterEstimate;
 	}
 	return 0.0f;
+}
+
+float Corrector::getTOFIntegratedScatter(det_id_t d1, det_id_t d2) const
+{
+	ASSERT(mp_scatterTOF != nullptr);
+
+	// The TOF scatter-space holds a density per mm of TOF position. The
+	//  positive TOF values of the LOR are in (d1, d2), the negative ones in
+	//  (d2, d1). Sum over the TOF bin centers of both.
+	const size_t numTOFBins = mp_scatterTOF->getNumTOFBins();
+	const float tofStep_mm =
+	    mp_scatterTOF->getTOFBinStep_ps() * SPEED_OF_LIGHT_MM_PS_FLT * 0.5f;
+
+	float sum = 0.0f;
+	for (size_t tofBin = 0; tofBin < numTOFBins; ++tofBin)
+	{
+		const float tof_ps = mp_scatterTOF->getTOF_ps(tofBin);
+		sum += mp_scatterTOF->getProjectionValueFromHistogramBin(
+		    det_pair_tof_t{d1, d2, tof_ps});
+		sum += mp_scatterTOF->getProjectionValueFromHistogramBin(
+		    det_pair_tof_t{d2, d1, tof_ps});
+	}
+	return sum * tofStep_mm;
 }
 
 float Corrector::getTotalACFFromHistogram(const histo_bin_t& histoBin) const

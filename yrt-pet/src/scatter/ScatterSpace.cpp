@@ -7,6 +7,8 @@
 
 #include "yrt-pet/geometry/Constants.hpp"
 
+#include <utility>
+
 #define FORBID_INPUT_ERROR_MESSAGE                                             \
 	"The scatter space should not be used to gather LORs using the scanner's " \
 	"look-up table. The scatter space is meant to be used only for "           \
@@ -573,6 +575,17 @@ ScatterSpace::ScatterSpacePosition
 		d1 = detPairTOF.d1;
 		d2 = detPairTOF.d2;
 		tof_ps = detPairTOF.tof_ps;
+
+		// The TOF axis of the scatter space only covers positive values.
+		//  The TOF kernel places the event at "L/2 + tof_mm" from detector 1,
+		//  so (d1, d2, tof) and (d2, d1, -tof) describe the same event. Both
+		//  orderings are stored in the scatter space, so negative TOF values
+		//  are mapped to the swapped detector pair.
+		if (tof_ps < 0.0f)
+		{
+			std::swap(d1, d2);
+			tof_ps = -tof_ps;
+		}
 	}
 	else
 	{

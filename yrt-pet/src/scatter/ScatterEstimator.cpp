@@ -364,73 +364,44 @@ void ScatterEstimator::computeTailsMask(const ScatterSpace& insideMask,
 	ASSERT(tailsMask.isMemoryValid());
 	ASSERT(insideMask.getSizeTotal() == tailsMask.getSizeTotal());
 
-	const size_t numAngles1 = insideMask.getNumAngles();
-	const size_t numAngles2 = numAngles1;
 	const size_t numSamples = insideMask.getSizeTotal();
-	const size_t maskWidthDiv2 = maskWidth / 2;  // Integer division
-	const size_t neighborhoodSize = maskWidth + 1;
+	const int width = static_cast<int>(maskWidth);
 
 	// For printing purposes
 	const int numThreads = globals::getNumThreads();
 	const size_t progressMax = numSamples;
 	util::ProgressDisplayMultiThread progressBar(numThreads, progressMax, 10);
 
-	// Need to build a little "kernel" and populate it with all the neighbors
-	std::vector<std::vector<float>> neighborhoodPerThread;
-	neighborhoodPerThread.resize(numThreads);
-	for (auto& neighborhood : neighborhoodPerThread)
-	{
-		neighborhood.resize(neighborhoodSize);
-	}
-
-	// Parallelize over planeIndex1
+	// A bin is in the tail if its own LOR misses the object (inside mask is
+	//  zero) and an LOR that intersects the object lies within "maskWidth"
+	//  angle bins of it (along angle 2, with wrap-around). Bins inside the
+	//  object are excluded since they contain trues.
 	util::parallelForChunked(
 	    numSamples, numThreads,
-	    [&progressBar, numAngles2, &insideMask, maskWidth, maskWidthDiv2,
-	     neighborhoodSize, &neighborhoodPerThread,
-	     &tailsMask](size_t sampleIdx, unsigned int threadId)
+	    [&progressBar, &insideMask, &tailsMask, width](size_t sampleIdx,
+	                                                   unsigned int threadId)
 	    {
 		    progressBar.incrementProgress(threadId);
 
-		    auto& neighborhood = neighborhoodPerThread[threadId];
-
 		    const auto scsIdx = insideMask.unravelIndex(sampleIdx);
-		    const size_t angleIdx1 = scsIdx.angleIndex1;
 		    const size_t planeIdx1 = scsIdx.planeIndex1;
-		    const size_t angleIdx2 = scsIdx.angleIndex2;
+		    const size_t angleIdx1 = scsIdx.angleIndex1;
 		    const size_t planeIdx2 = scsIdx.planeIndex2;
+		    const size_t angleIdx2 = scsIdx.angleIndex2;
 
-		    if (angleIdx2 < maskWidth || angleIdx2 + maskWidth >= numAngles2)
-		    {
-			    // Outside bounds
-			    tailsMask.setValue(0, planeIdx1, angleIdx1, planeIdx2,
-			                       angleIdx2, 0.0f);
-			    return;
-		    }
-
-		    // Fill-up the neighborhood
-		    for (size_t neighborIdx = 0; neighborIdx < neighborhoodSize;
-		         neighborIdx++)
-		    {
-			    const ssize_t neighborOffset = -maskWidthDiv2 + neighborIdx;
-			    const ssize_t neighborAngleIdx = angleIdx2 + neighborOffset;
-
-			    neighborhood[neighborIdx] = insideMask.getValue(
-			        0, planeIdx1, angleIdx1, planeIdx2, neighborAngleIdx);
-		    }
-
-		    // If the neighborhood is all ones or all zeros, we are
-		    //  not in a tail, otherwise we are.
-		    const auto firstVal = neighborhood[0];
 		    bool isInTail = false;
-		    for (size_t neighborIdx = 1; neighborIdx < neighborhoodSize;
-		         neighborIdx++)
+
+		    if (insideMask.getValue(0, planeIdx1, angleIdx1, planeIdx2,
+		                            angleIdx2) == 0.0f)
 		    {
-			    if (neighborhood[neighborIdx] != firstVal)
+			    for (int offset = -width; offset <= width && !isInTail;
+			         ++offset)
 			    {
-				    // Some values are different in the
-				    // neighborhood. We are therefore in a tail.
-				    isInTail = true;
+				    const size_t neighborAngleIdx = insideMask.wrapAngleIndex(
+				        static_cast<int>(angleIdx2) + offset);
+				    isInTail = insideMask.getValue(0, planeIdx1, angleIdx1,
+				                                   planeIdx2,
+				                                   neighborAngleIdx) > 0.0f;
 			    }
 		    }
 

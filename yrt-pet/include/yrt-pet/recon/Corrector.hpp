@@ -15,6 +15,8 @@
 namespace yrt
 {
 
+class ScatterSpace;
+
 // This class provides the additive correction factors for each LOR given
 //  measurements and individual correction components
 class Corrector
@@ -32,6 +34,12 @@ public:
 	void setInvertSensitivity(bool invert);
 	void setRandomsHistogram(const Histogram* pp_randoms);
 	void setScatterHistogram(const Histogram* pp_scatter);
+
+	// Whether the reconstruction uses TOF. Used to know how to read a
+	//  scatter-space with more than one TOF bin: per event TOF value when the
+	//  reconstruction uses TOF, integrated over TOF otherwise.
+	void setTOF(bool useTOF);
+	bool usesTOF() const;
 
 	// Setters for attenuation correction
 	void setAttenuationImage(const Image* pp_attenuationImage);
@@ -106,7 +114,11 @@ protected:
 	// Helper functions
 	float getRandomsEstimate(const ProjectionData& measurements,
 	                         bin_t binId) const;
-	float getScatterEstimate(const histo_bin_t& histoBin) const;
+	float getScatterEstimate(const ProjectionData& measurements,
+	                         bin_t binId) const;
+	// Scatter-space with more than one TOF bin: value integrated over the
+	//  TOF position (both detector orders)
+	float getTOFIntegratedScatter(det_id_t d1, det_id_t d2) const;
 	float getTotalACFFromHistogram(const histo_bin_t& histoBin) const;
 
 	// Given measurements, a bin, and an attenuation image, compute the
@@ -123,6 +135,10 @@ protected:
 	// Can also be a sinogram (once the format exists)
 	const Histogram* mp_scatter;
 	bool m_isScatterSCS;
+	// Non-null when the scatter is a scatter-space with more than one TOF bin
+	const ScatterSpace* mp_scatterTOF;
+	// Whether the reconstruction uses TOF
+	bool m_useTOF;
 
 	// Histogram of ACFs in case ACFs were already calculated
 	const Histogram* mp_acf;           // total ACF

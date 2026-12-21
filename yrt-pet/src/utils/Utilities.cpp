@@ -106,6 +106,17 @@ void py_setup_utilities(py::module& m)
 
 	c_detpair.def("toTuple", [](const det_pair_t& self)
 	              { return py::make_tuple(self.d1, self.d2); });
+
+	auto c_detpairtof = py::class_<det_pair_tof_t>(m, "det_pair_tof_t");
+	c_detpairtof.def(py::init([](det_id_t d1, det_id_t d2, float tof_ps)
+	                          { return det_pair_tof_t{d1, d2, tof_ps}; }),
+	                 "d1"_a, "d2"_a, "tof_ps"_a);
+	c_detpairtof.def_readwrite("d1", &det_pair_tof_t::d1);
+	c_detpairtof.def_readwrite("d2", &det_pair_tof_t::d2);
+	c_detpairtof.def_readwrite("tof_ps", &det_pair_tof_t::tof_ps);
+	c_detpairtof.def("toTuple",
+	                 [](const det_pair_tof_t& self)
+	                 { return py::make_tuple(self.d1, self.d2, self.tof_ps); });
 }
 }  // namespace yrt
 

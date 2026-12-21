@@ -403,6 +403,7 @@ void OSEM_GPU::prepareBuffersForRecon()
 
 	// Make sure the corrector buffer is properly defined
 	const ProjectionData* dataInput = getDataInput();
+	mp_corrector->setTOF(projectorParams.hasTOF());
 	mp_corrector->precomputeCorrectionFactors(*dataInput);
 
 	// Prepare property struct

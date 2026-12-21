@@ -24,10 +24,13 @@ namespace yrt
 // coordinates (with constant radius) and a TOF value.
 //
 // The continuous indices are as follows:
-//  - TOF value: Difference of arrival time between virtual detector 2 (t2) and
-//    virtual detector 1 (t1), or "t2 - t1", in ps
+//  - TOF value, in ps, with the same convention as the TOF kernel
+//    (TimeOfFlightHelper): the event lies at "L/2 + tof_ps * c / 2" from
+//    virtual detector 1, L being the LOR length
 //    - The TOF values are always positive and go from 0 to
 //      "scanner diameter"/"speed of light"
+//    - Events with a negative TOF are mapped to the swapped detector pair
+//      with the opposite TOF (see histogramBinToScatterSpacePosition)
 //  - Plane position of virtual detector 1
 //    - Goes from "-axialFOV/2" to "axialFOV/2"
 //  - Angular position of virtual detector 1

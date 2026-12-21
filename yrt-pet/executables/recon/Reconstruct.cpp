@@ -287,6 +287,13 @@ int main(int argc, char** argv)
 		                          "for TOF's Gaussian curve. Default: 5",
 		                          false, io::TypeOfArgument::INT, 5,
 		                          projectorGroup);
+		registry.registerArgument(
+		    "tof_bin_width_ps",
+		    "Width of a TOF bin of the data in picoseconds. When set, the TOF "
+		    "weights are probabilities per TOF bin instead of densities per "
+		    "mm, to match additive corrections given per TOF bin. Default: 0 "
+		    "(per mm)",
+		    false, io::TypeOfArgument::FLOAT, 0.0f, projectorGroup);
 
 		plugin::addOptionsFromPlugins(registry,
 		                              plugin::InputFormatsChoice::ALL);
@@ -749,7 +756,8 @@ int main(int argc, char** argv)
 			    "The input file does not have TOF data, yet, TOF configuration "
 			    "was still provided to the reconstruction options");
 			osem->addTOF(config.getValue<float>("tof_width_ps"),
-			             config.getValue<int>("tof_n_std"));
+			             config.getValue<int>("tof_n_std"),
+			             config.getValue<float>("tof_bin_width_ps"));
 		}
 		else
 		{

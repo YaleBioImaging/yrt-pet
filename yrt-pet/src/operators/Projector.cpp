@@ -27,7 +27,8 @@ void py_setup_projector(py::module& m)
 
 	c.def("getProjectionPropertyTypes", &Projector::getProjectionPropertyTypes);
 
-	c.def("addTOF", &Projector::addTOF, "tof_width_ps"_a, "tof_num_std"_a);
+	c.def("addTOF", &Projector::addTOF, "tof_width_ps"_a, "tof_num_std"_a,
+	      "tof_bin_width_ps"_a = 0.f);
 	c.def("addProjPSF", &Projector::addProjPSF, "proj_psf_fname"_a);
 
 	c.def("getTOFHelper", &Projector::getTOFHelper,
@@ -48,7 +49,8 @@ Projector::Projector(const ProjectorParams& pr_projParams)
 {
 	if (pr_projParams.hasTOF())
 	{
-		addTOF(pr_projParams.getTOFWidth_ps(), pr_projParams.getTOFNumStd());
+		addTOF(pr_projParams.getTOFWidth_ps(), pr_projParams.getTOFNumStd(),
+		       pr_projParams.getTOFBinWidth_ps());
 	}
 	if (!pr_projParams.projPsf_fname.empty())
 	{
@@ -71,9 +73,10 @@ std::unique_ptr<Projector> Projector::create(const ProjectorParams& params)
 	throw std::runtime_error("Unsupported projector type");
 }
 
-void Projector::addTOF(float tofWidth_ps, int tofNumStd)
+void Projector::addTOF(float tofWidth_ps, int tofNumStd, float tofBinWidth_ps)
 {
-	mp_tofHelper = std::make_unique<TimeOfFlightHelper>(tofWidth_ps, tofNumStd);
+	mp_tofHelper = std::make_unique<TimeOfFlightHelper>(tofWidth_ps, tofNumStd,
+	                                                    tofBinWidth_ps);
 	projPropertyTypes.insert(ProjectionPropertyType::TOF);
 	// Note: If the TOF was already added into the properties list by the
 	// projector params (from the constructor), it won't be problem because

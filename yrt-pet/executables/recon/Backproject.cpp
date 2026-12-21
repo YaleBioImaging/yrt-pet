@@ -102,6 +102,12 @@ int main(int argc, char** argv)
 		                          "for TOF's Gaussian curve",
 		                          false, io::TypeOfArgument::INT, 0,
 		                          projectorGroup);
+		registry.registerArgument(
+		    "tof_bin_width_ps",
+		    "Width of a TOF bin of the data in picoseconds. When set, the TOF "
+		    "weights are probabilities per TOF bin instead of densities per "
+		    "mm. Default: 0 (per mm)",
+		    false, io::TypeOfArgument::FLOAT, 0.0f, projectorGroup);
 		registry.registerArgument("num_subsets",
 		                          "Number of OSEM subsets (Default: 1)", false,
 		                          io::TypeOfArgument::INT, 1, inputGroup);
@@ -221,9 +227,10 @@ int main(int argc, char** argv)
 		ProjectorParams projParams(*scanner);
 		auto tofWidth_ps = config.getValue<float>("tof_width_ps");
 		auto tofNumStd = config.getValue<int>("tof_n_std");
+		auto tofBinWidth_ps = config.getValue<float>("tof_bin_width_ps");
 		if (tofWidth_ps > 0.0f)
 		{
-			projParams.addTOF(tofWidth_ps, tofNumStd);
+			projParams.addTOF(tofWidth_ps, tofNumStd, tofBinWidth_ps);
 		}
 		projParams.projPsf_fname = config.getValue<std::string>("proj_psf");
 		projParams.numRays = config.getValue<int>("num_rays");

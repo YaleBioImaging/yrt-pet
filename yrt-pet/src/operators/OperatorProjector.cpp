@@ -53,7 +53,7 @@ void py_setup_operatorprojector(py::module& m)
 	    { self.applyAH(proj, img); }, py::arg("proj"), py::arg("img"));
 
 	c.def("addTOF", &OperatorProjector::addTOF, "tof_width_ps"_a,
-	      "tof_num_std"_a);
+	      "tof_num_std"_a, "tof_bin_width_ps"_a = 0.f);
 	c.def("addProjPSF", &OperatorProjector::addProjPSF, "proj_psf_fname"_a);
 
 	c.def("getTOFHelper", &OperatorProjector::getTOFHelper);
@@ -315,9 +315,10 @@ void OperatorProjector::applyAH(const Variable* in, Variable* out)
 	    });
 }
 
-void OperatorProjector::addTOF(float tofWidth_ps, int tofNumStd)
+void OperatorProjector::addTOF(float tofWidth_ps, int tofNumStd,
+                               float tofBinWidth_ps)
 {
-	mp_projector->addTOF(tofWidth_ps, tofNumStd);
+	mp_projector->addTOF(tofWidth_ps, tofNumStd, tofBinWidth_ps);
 }
 
 void OperatorProjector::addProjPSF(const std::string& projPsf_fname)

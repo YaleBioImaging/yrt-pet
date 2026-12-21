@@ -492,6 +492,11 @@ def run_shape(args):
     tof_window_ps = args.tof_window_ps
     if tof_window_ps is None:
         tof_window_ps = 2.0 * hstats['max_abs_tof_ps']
+    if not tof_window_ps > 0:
+        # No events (empty frame): any window works, the profiles are flat
+        tof_window_ps = 2.0 * float(geom.max_tof_ps)
+        print('Warning: no events with TOF, flat TOF profiles',
+              file=sys.stderr)
     print(f'Randoms spread over a TOF window of {tof_window_ps:.1f} ps')
 
     if args.save_prompts:

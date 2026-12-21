@@ -34,7 +34,8 @@ public:
 	                            PropertyUnit* projectionProperties, size_t pos,
 	                            float projValue) const = 0;
 
-	void addTOF(float tofWidth_ps, int tofNumStd = -1);
+	void addTOF(float tofWidth_ps, int tofNumStd = -1,
+	            float tofBinWidth_ps = 0.f);
 	void addProjPSF(const std::string& projPsf_fname);
 	void setUpdater(std::unique_ptr<ProjectorUpdater> pp_updater);
 

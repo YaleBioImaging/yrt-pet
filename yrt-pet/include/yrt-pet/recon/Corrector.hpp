@@ -12,6 +12,8 @@
 #include "yrt-pet/operators/ProjectorUpdater.hpp"
 #include "yrt-pet/operators/TimeOfFlight.hpp"
 
+#include <optional>
+
 namespace yrt
 {
 
@@ -35,11 +37,13 @@ public:
 	void setRandomsHistogram(const Histogram* pp_randoms);
 	void setScatterHistogram(const Histogram* pp_scatter);
 
-	// Whether the reconstruction uses TOF. Used to know how to read a
-	//  scatter-space with more than one TOF bin: per event TOF value when the
-	//  reconstruction uses TOF, integrated over TOF otherwise.
-	void setTOF(bool useTOF);
+	// TOF model of the reconstruction (empty: no TOF). Used to read a
+	//  scatter-space with more than one TOF bin: per event TOF value, in the
+	//  unit of the TOF weights, when the reconstruction uses TOF, integrated
+	//  over TOF otherwise.
+	void setTOF(const std::optional<TimeOfFlightHelper>& tofHelper);
 	bool usesTOF() const;
+	const TimeOfFlightHelper* getTOFHelper() const;
 
 	// Setters for attenuation correction
 	void setAttenuationImage(const Image* pp_attenuationImage);
@@ -137,8 +141,8 @@ protected:
 	bool m_isScatterSCS;
 	// Non-null when the scatter is a scatter-space with more than one TOF bin
 	const ScatterSpace* mp_scatterTOF;
-	// Whether the reconstruction uses TOF
-	bool m_useTOF;
+	// TOF model of the reconstruction (empty: no TOF)
+	std::optional<TimeOfFlightHelper> m_tofHelper;
 
 	// Histogram of ACFs in case ACFs were already calculated
 	const Histogram* mp_acf;           // total ACF

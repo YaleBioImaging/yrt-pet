@@ -72,7 +72,10 @@ public:
 	void setInvertSensitivity(bool invert = true);
 	const ProjectionData* getDataInput() const;
 	void setDataInput(const ProjectionData* pp_dataInput);
-	void addTOF(float p_tofWidth_ps, int p_tofNumStd);
+	// p_tofBinWidth_ps: see TimeOfFlightHelper (0: TOF weights per mm).
+	//  Also sets the unit of TOF scatter-space lookups in the corrector.
+	void addTOF(float p_tofWidth_ps, int p_tofNumStd,
+	            float p_tofBinWidth_ps = 0.f);
 	void setNumRays(int p_numRays);
 	void addProjPSF(const std::string& pr_projPsf_fname);
 	virtual void addImagePSF(const std::string& p_imagePsf_fname,

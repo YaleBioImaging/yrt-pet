@@ -31,7 +31,8 @@ public:
 	    const cudaStream_t* pp_auxStream = nullptr, size_t p_memAvailable_bytes = 0);
 
 	// Aliases for uniformity
-	void addTOF(float tofWidth_ps, int tofNumStd = -1);
+	void addTOF(float tofWidth_ps, int tofNumStd = -1,
+	            float tofBinWidth_ps = 0.f);
 	void addProjPSF(const std::string& projPsf_fname);
 
 	size_t getBatchSize() const;
@@ -42,7 +43,8 @@ public:
 	unsigned int getGridSize() const;
 	unsigned int getBlockSize() const;
 
-	void setupTOFHelper(float tofWidth_ps, int tofNumStd = -1);
+	void setupTOFHelper(float tofWidth_ps, int tofNumStd = -1,
+	                    float tofBinWidth_ps = 0.f);
 	UpdaterPointer getUpdaterDevicePointer();
 	void setupUpdater(const ProjectorParams& pr_projParams);
 	ProjectorUpdaterDeviceWrapper* getUpdaterDeviceWrapper();

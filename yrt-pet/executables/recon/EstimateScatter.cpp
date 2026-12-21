@@ -183,6 +183,12 @@ int main(int argc, char** argv)
 		    false, io::TypeOfArgument::FLOAT,
 		    scatter::ScatterEstimator::DefaultLORDownsamplingFactor,
 		    tailFittingGroup);
+		registry.registerArgument(
+		    "zero_on_fit_failure",
+		    "When the tail-fitting factor is not positive (no or very few "
+		    "counts in the tails, as in empty frames), write a zero scatter "
+		    "estimate instead of failing",
+		    false, io::TypeOfArgument::BOOL, false, tailFittingGroup);
 		registry.registerArgument("detmask",
 								  "Detector mask (will override the "
 								  "\"detMask\" member in the scanner's JSON)",
@@ -248,6 +254,7 @@ int main(int argc, char** argv)
 		    config.getValue<float>("lor_downsampling");
 		int seed = config.getValue<int>("seed");
 		bool fullEstimate = config.getValue<bool>("full_estimate");
+		bool zeroOnFitFailure = config.getValue<bool>("zero_on_fit_failure");
 
 		if (useGPU)
 		{
@@ -380,6 +387,7 @@ int main(int argc, char** argv)
 		    detectionThreshold, saveIntermediary_dir, !fullEstimate, useGPU,
 		    lorDownsamplingFactor);
 
+		scatterEstimator.setZeroOnFitFailure(zeroOnFitFailure);
 		scatterEstimator.allocate();
 
 		scatterEstimator.computeTailFittedScatterEstimate(

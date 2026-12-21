@@ -271,7 +271,7 @@ void OSEM_CPU::prepareBuffersForRecon()
 	}
 	mp_mlemImageTmpEMRatio->fill(0.0f);
 
-	mp_corrector->setTOF(projectorParams.hasTOF());
+	mp_corrector->setTOF(projectorParams.makeTOFHelper());
 	mp_corrector->precomputeCorrectionFactors(*dataInput);
 
 	initBinLoader(true);

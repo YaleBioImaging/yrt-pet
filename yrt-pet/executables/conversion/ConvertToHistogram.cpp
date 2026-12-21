@@ -117,18 +117,8 @@ int main(int argc, char** argv)
 			histoOut->clearProjections(0.0f);
 
 			std::cout << "Accumulating into Histogram3D..." << std::endl;
-			if (io::isFormatListMode(input_format))
-			{
-				// ListMode input, use atomic to accumulate
-				util::convertToHistogram3D<true>(*dataInput, *histoOut,
-				                                 detmask_ptr);
-			}
-			else
-			{
-				// Histogram input, no need to use atomic to accumulate
-				util::convertToHistogram3D<false>(*dataInput, *histoOut,
-				                                  detmask_ptr);
-			}
+			util::convertToHistogram3D<true>(*dataInput, *histoOut,
+			                                 detmask_ptr);
 
 			std::cout << "Histogram3D generated.\nWriting file..." << std::endl;
 			histoOut->writeToFile(out_fname);

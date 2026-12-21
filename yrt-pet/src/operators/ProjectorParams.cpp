@@ -77,7 +77,10 @@ void py_setup_projectorparams(py::module& m)
 	c.def_readwrite("updaterType", &ProjectorParams::updaterType);
 	c.def_readwrite("updateH", &ProjectorParams::updateH);
 	c.def("addTOF", &ProjectorParams::addTOF, "tof_width_ps"_a,
-	      "tof_num_std"_a);
+	      "tof_num_std"_a, "tof_bin_width_ps"_a = 0.f);
+	c.def("getTOFWidth_ps", &ProjectorParams::getTOFWidth_ps);
+	c.def("getTOFNumStd", &ProjectorParams::getTOFNumStd);
+	c.def("getTOFBinWidth_ps", &ProjectorParams::getTOFBinWidth_ps);
 	c.def_readwrite("projPsf_fname", &ProjectorParams::projPsf_fname);
 	c.def_readwrite("numRays", &ProjectorParams::numRays);
 	c.def_readwrite("projPropertyTypesExtra",
@@ -98,7 +101,8 @@ ProjectorParams::ProjectorParams(const Scanner& pr_scanner)
       updaterType(UpdaterType::DEFAULT4D),
       updateH(false),
       m_tofWidth_ps(0.f),
-      m_tofNumStd(0)
+      m_tofNumStd(0),
+      m_tofBinWidth_ps(0.f)
 {
 }
 
@@ -111,7 +115,8 @@ ProjectorParams::ProjectorParams(const ProjectorParams& other)
       updateH(other.updateH),
       projPropertyTypesExtra(other.projPropertyTypesExtra),
       m_tofWidth_ps(other.m_tofWidth_ps),
-      m_tofNumStd(other.m_tofNumStd)
+      m_tofNumStd(other.m_tofNumStd),
+      m_tofBinWidth_ps(other.m_tofBinWidth_ps)
 {
 	HBasis.bind(other.HBasis);
 }
@@ -127,10 +132,12 @@ void ProjectorParams::setProjector(ProjectorType projType)
 	projectorType = projType;
 }
 
-void ProjectorParams::addTOF(float tofWidth_ps, int tofNumStd)
+void ProjectorParams::addTOF(float tofWidth_ps, int tofNumStd,
+                             float tofBinWidth_ps)
 {
 	m_tofWidth_ps = tofWidth_ps;
 	m_tofNumStd = tofNumStd;
+	m_tofBinWidth_ps = tofBinWidth_ps;
 	projPropertyTypesExtra.insert(ProjectionPropertyType::TOF);
 }
 
@@ -138,6 +145,7 @@ void ProjectorParams::removeTOF()
 {
 	m_tofWidth_ps = 0.0f;
 	m_tofNumStd = 0;
+	m_tofBinWidth_ps = 0.0f;
 	projPropertyTypesExtra.erase(ProjectionPropertyType::TOF);
 }
 
@@ -151,9 +159,23 @@ int ProjectorParams::getTOFNumStd() const
 	return m_tofNumStd;
 }
 
+float ProjectorParams::getTOFBinWidth_ps() const
+{
+	return m_tofBinWidth_ps;
+}
+
 bool ProjectorParams::hasTOF() const
 {
 	return m_tofWidth_ps > 0.f;
+}
+
+std::optional<TimeOfFlightHelper> ProjectorParams::makeTOFHelper() const
+{
+	if (!hasTOF())
+	{
+		return std::nullopt;
+	}
+	return TimeOfFlightHelper(m_tofWidth_ps, m_tofNumStd, m_tofBinWidth_ps);
 }
 
 void ProjectorParams::bindHBasis(float* HBasis_ptr, size_t rank, size_t T)

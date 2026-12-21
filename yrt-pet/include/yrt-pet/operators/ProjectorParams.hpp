@@ -7,7 +7,10 @@
 
 #include "yrt-pet/datastruct/projection/BinIterator.hpp"
 #include "yrt-pet/datastruct/scanner/Scanner.hpp"
+#include "yrt-pet/operators/TimeOfFlight.hpp"
 #include "yrt-pet/utils/GPUUtils.cuh"
+
+#include <optional>
 
 namespace yrt
 {
@@ -33,11 +36,15 @@ public:
 
 	void setProjector(const std::string& projectorName);
 	void setProjector(ProjectorType projType);
-	void addTOF(float tofWidth_ps, int tofNumStd);
+	// tofBinWidth_ps: see TimeOfFlightHelper (0: TOF weights per mm)
+	void addTOF(float tofWidth_ps, int tofNumStd, float tofBinWidth_ps = 0.f);
 	void removeTOF();
 	float getTOFWidth_ps() const;
 	int getTOFNumStd() const;
+	float getTOFBinWidth_ps() const;
 	bool hasTOF() const;
+	// TOF helper built from the TOF parameters (empty without TOF)
+	std::optional<TimeOfFlightHelper> makeTOFHelper() const;
 	void bindHBasis(float* HBasis_ptr, size_t rank, size_t T);
 	Array2DBase<float>& getHBasis();
 
@@ -68,5 +75,6 @@ private:
 	// Time of Flight
 	float m_tofWidth_ps;
 	int m_tofNumStd;
+	float m_tofBinWidth_ps;
 };
 }  // namespace yrt

@@ -8,9 +8,11 @@
 #include "../test_utils.hpp"
 #include "yrt-pet/datastruct/projection/ListModeLUT.hpp"
 #include "yrt-pet/geometry/Constants.hpp"
+#include "yrt-pet/operators/TimeOfFlight.hpp"
 #include "yrt-pet/recon/Corrector.hpp"
 #include "yrt-pet/scatter/ScatterSpace.hpp"
 
+#include <optional>
 #include <random>
 
 using namespace yrt;
@@ -89,6 +91,7 @@ TEST_CASE("corrector-tof-scatter", "[corrector][scatter]")
 	constexpr size_t NumEvents = 2000;
 
 	constexpr size_t NumTOFBins = 5;
+	constexpr float TOFWidth_ps = 250.f;
 	ScatterSpace scsTOF(*scanner, NumTOFBins, NumPlanes, NumAngles);
 	scsTOF.allocate();
 	const std::vector<float> profile{0.5f, 2.0f, 1.0f, 0.25f, 0.1f};
@@ -107,7 +110,7 @@ TEST_CASE("corrector-tof-scatter", "[corrector][scatter]")
 		auto lm = makeListMode(*scanner, scsTOF, NumEvents, true, rng);
 		Corrector corrector(*scanner);
 		corrector.setScatterHistogram(&scsTOF);
-		corrector.setTOF(true);
+		corrector.setTOF(TimeOfFlightHelper(TOFWidth_ps, 3));
 		corrector.precomputeScatterEstimates(*lm);
 
 		for (bin_t i = 0; i < NumEvents; ++i)
@@ -118,12 +121,48 @@ TEST_CASE("corrector-tof-scatter", "[corrector][scatter]")
 		}
 	}
 
+	SECTION("tof-bin-width-converts-to-per-bin")
+	{
+		constexpr float TOFBinWidth_ps = 12.2f;
+		const TimeOfFlightHelper tofHelper(TOFWidth_ps, 3, TOFBinWidth_ps);
+		const float binWidth_mm = tofHelper.getWeightUnit_mm();
+		REQUIRE(binWidth_mm ==
+		        Approx(TOFBinWidth_ps * SPEED_OF_LIGHT_MM_PS_FLT * 0.5f));
+		auto lm = makeListMode(*scanner, scsTOF, NumEvents, true, rng);
+
+		// TOF reconstruction: per event values in the unit of the bin
+		Corrector corrector(*scanner);
+		corrector.setScatterHistogram(&scsTOF);
+		corrector.setTOF(tofHelper);
+		REQUIRE(corrector.usesTOF());
+		REQUIRE(corrector.getTOFHelper()->getWeightUnit_mm() ==
+		        Approx(binWidth_mm));
+		corrector.precomputeScatterEstimates(*lm);
+		for (bin_t i = 0; i < NumEvents; ++i)
+		{
+			const size_t t = tofBinOfEvent(scsTOF, lm->getTOFValue(i));
+			REQUIRE(corrector.getPrecomputedScatterEstimate(i) ==
+			        Approx(profile[t] * binWidth_mm));
+		}
+
+		// Non-TOF reconstruction: the integral does not depend on the unit
+		corrector.setTOF(std::nullopt);
+		REQUIRE(!corrector.usesTOF());
+		REQUIRE(corrector.getTOFHelper() == nullptr);
+		corrector.precomputeScatterEstimates(*lm);
+		for (bin_t i = 0; i < NumEvents; ++i)
+		{
+			REQUIRE(corrector.getPrecomputedScatterEstimate(i) ==
+			        Approx(integrated));
+		}
+	}
+
 	SECTION("non-tof-recon-integrates-over-tof")
 	{
 		auto lm = makeListMode(*scanner, scsTOF, NumEvents, true, rng);
 		Corrector corrector(*scanner);
 		corrector.setScatterHistogram(&scsTOF);
-		corrector.setTOF(false);
+		corrector.setTOF(std::nullopt);
 		corrector.precomputeScatterEstimates(*lm);
 
 		for (bin_t i = 0; i < NumEvents; ++i)
@@ -138,7 +177,7 @@ TEST_CASE("corrector-tof-scatter", "[corrector][scatter]")
 		auto lm = makeListMode(*scanner, scsTOF, NumEvents, false, rng);
 		Corrector corrector(*scanner);
 		corrector.setScatterHistogram(&scsTOF);
-		corrector.setTOF(true);
+		corrector.setTOF(TimeOfFlightHelper(TOFWidth_ps, 3));
 		corrector.precomputeScatterEstimates(*lm);
 
 		for (bin_t i = 0; i < NumEvents; ++i)
@@ -173,7 +212,7 @@ TEST_CASE("corrector-tof-scatter", "[corrector][scatter]")
 
 		Corrector corrector(*scanner);
 		corrector.setScatterHistogram(&scs);
-		corrector.setTOF(true);
+		corrector.setTOF(TimeOfFlightHelper(TOFWidth_ps, 3));
 		corrector.precomputeScatterEstimates(*lm);
 		std::vector<float> values(NumEvents);
 		for (bin_t i = 0; i < NumEvents; ++i)
@@ -200,7 +239,14 @@ TEST_CASE("corrector-tof-scatter", "[corrector][scatter]")
 			auto lm = makeListMode(*scanner, scsTOF, NumEvents, true, rng);
 			Corrector corrector(*scanner);
 			corrector.setScatterHistogram(&scs);
-			corrector.setTOF(useTOF);
+			if (useTOF)
+			{
+				corrector.setTOF(TimeOfFlightHelper(TOFWidth_ps, 3));
+			}
+			else
+			{
+				corrector.setTOF(std::nullopt);
+			}
 			corrector.precomputeScatterEstimates(*lm);
 			for (bin_t i = 0; i < NumEvents; ++i)
 			{

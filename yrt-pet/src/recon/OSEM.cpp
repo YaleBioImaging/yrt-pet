@@ -84,7 +84,8 @@ void py_setup_osem(pybind11::module& m)
 	      "invert"_a = true);
 	c.def("getDataInput", &OSEM::getDataInput);
 	c.def("setDataInput", &OSEM::setDataInput, "proj_data"_a);
-	c.def("addTOF", &OSEM::addTOF, "tof_width_ps"_a, "tof_num_std"_a);
+	c.def("addTOF", &OSEM::addTOF, "tof_width_ps"_a, "tof_num_std"_a,
+	      "tof_bin_width_ps"_a = 0.f);
 	c.def("setNumRays", &OSEM::setNumRays, "num_rays"_a);
 	c.def("addProjPSF", &OSEM::addProjPSF, "proj_psf_fname"_a);
 
@@ -649,7 +650,7 @@ void OSEM::setDataInput(const ProjectionData* pp_dataInput)
 	}
 }
 
-void OSEM::addTOF(float p_tofWidth_ps, int p_tofNumStd)
+void OSEM::addTOF(float p_tofWidth_ps, int p_tofNumStd, float p_tofBinWidth_ps)
 {
 	if (mp_dataInput != nullptr)
 	{
@@ -657,7 +658,7 @@ void OSEM::addTOF(float p_tofWidth_ps, int p_tofNumStd)
 		                   "Attempting to add TOF to the PET model, but no TOF "
 		                   "information is available in the acquisition.");
 	}
-	projectorParams.addTOF(p_tofWidth_ps, p_tofNumStd);
+	projectorParams.addTOF(p_tofWidth_ps, p_tofNumStd, p_tofBinWidth_ps);
 }
 
 void OSEM::setNumRays(int p_numRays)

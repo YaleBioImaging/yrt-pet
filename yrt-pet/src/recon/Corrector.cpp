@@ -22,7 +22,7 @@ Corrector::Corrector(const Scanner& pr_scanner)
       mp_scatter(nullptr),
       m_isScatterSCS(false),
       mp_scatterTOF(nullptr),
-      m_useTOF(false),
+      m_tofHelper(std::nullopt),
       mp_acf(nullptr),
       mp_attenuationImage(nullptr),
       mp_inVivoAcf(nullptr),
@@ -200,14 +200,19 @@ void Corrector::setScatterHistogram(const Histogram* pp_scatter)
 	}
 }
 
-void Corrector::setTOF(bool useTOF)
+void Corrector::setTOF(const std::optional<TimeOfFlightHelper>& tofHelper)
 {
-	m_useTOF = useTOF;
+	m_tofHelper = tofHelper;
 }
 
 bool Corrector::usesTOF() const
 {
-	return m_useTOF;
+	return m_tofHelper.has_value();
+}
+
+const TimeOfFlightHelper* Corrector::getTOFHelper() const
+{
+	return m_tofHelper.has_value() ? &m_tofHelper.value() : nullptr;
 }
 
 void Corrector::setAttenuationImage(const Image* pp_attenuationImage)
@@ -466,7 +471,7 @@ void Corrector::precomputeScatterEstimates(const ProjectionData& measurements)
 	std::cout << "Gathering scatter estimates";
 	if (mp_scatterTOF != nullptr)
 	{
-		if (m_useTOF && measurements.hasTOF())
+		if (usesTOF() && measurements.hasTOF())
 		{
 			std::cout << " (TOF scatter-space, using the TOF of each event)";
 		}
@@ -476,6 +481,18 @@ void Corrector::precomputeScatterEstimates(const ProjectionData& measurements)
 		}
 	}
 	std::cout << "..." << std::endl;
+
+	if (m_isScatterSCS && mp_scatterTOF == nullptr && usesTOF() &&
+	    measurements.hasTOF())
+	{
+		std::cout
+		    << "Warning: The scatter-space given has a single TOF bin, but "
+		       "the reconstruction uses TOF. Its values are per LOR, while "
+		       "the TOF model expects values per unit of TOF position, so the "
+		       "scatter will be largely overestimated. Distribute the scatter "
+		       "over TOF first (scripts/scatter/distribute_scatter_tof.py)."
+		    << std::endl;
+	}
 
 	util::parallelForChunked(
 	    numBins, globals::getNumThreads(),
@@ -624,11 +641,14 @@ float Corrector::getScatterEstimate(const ProjectionData& measurements,
 			//  sensitivity below) keep the non-TOF histogram bin, since
 			//  histograms like Histogram3D do not accept TOF bins.
 			const det_pair_t detPair = measurements.getDetectorPair(binId);
-			if (m_useTOF && measurements.hasTOF())
+			if (usesTOF() && measurements.hasTOF())
 			{
 				const float tof_ps = measurements.getTOFValue(binId);
 				scatterEstimate = mp_scatterTOF->getProjectionValueFromHistogramBin(
 				    det_pair_tof_t{detPair.d1, detPair.d2, tof_ps});
+				// The scatter-space holds a density per mm of TOF position.
+				//  Convert it to the unit of the TOF weights of the projector.
+				scatterEstimate *= m_tofHelper->getWeightUnit_mm();
 			}
 			else
 			{

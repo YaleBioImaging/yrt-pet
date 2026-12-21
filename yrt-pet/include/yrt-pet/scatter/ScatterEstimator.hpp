@@ -76,6 +76,11 @@ public:
 	bool useRandomsEstimates() const;
 	bool useSensitivity() const;
 
+	// When the tail-fitting factor is not positive (no or very few counts
+	//  in the tails), write a zero scatter estimate instead of failing
+	void setZeroOnFitFailure(bool zeroOnFitFailure);
+	bool getZeroOnFitFailure() const;
+
 private:
 	const Scanner& mr_scanner;
 	SingleScatterSimulator m_sss;
@@ -111,6 +116,9 @@ private:
 
 	// Where to save intermediary scatter-space values
 	std::filesystem::path m_saveIntermediary_dir;
+
+	// Zero scatter estimate instead of an error when the tail fit fails
+	bool m_zeroOnFitFailure = false;
 
 	// -------------------------------------------------------------------------
 	// Scatter-space values

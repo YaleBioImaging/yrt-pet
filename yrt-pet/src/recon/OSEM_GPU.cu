@@ -304,7 +304,8 @@ void OSEM_GPU::setupProjectorForRecon()
 		mp_tofHelper =
 		    std::make_unique<DeviceSynchronizedObject<TimeOfFlightHelper>>(
 		        projectorParams.getTOFWidth_ps(),
-		        projectorParams.getTOFNumStd());
+		        projectorParams.getTOFNumStd(),
+		        projectorParams.getTOFBinWidth_ps());
 	}
 
 	// Creates the device-side updater
@@ -403,7 +404,7 @@ void OSEM_GPU::prepareBuffersForRecon()
 
 	// Make sure the corrector buffer is properly defined
 	const ProjectionData* dataInput = getDataInput();
-	mp_corrector->setTOF(projectorParams.hasTOF());
+	mp_corrector->setTOF(projectorParams.makeTOFHelper());
 	mp_corrector->precomputeCorrectionFactors(*dataInput);
 
 	// Prepare property struct

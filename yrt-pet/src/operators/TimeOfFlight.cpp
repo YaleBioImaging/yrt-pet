@@ -17,12 +17,15 @@ namespace yrt
 void py_setup_timeofflight(py::module& m)
 {
 	auto c = py::class_<TimeOfFlightHelper>(m, "TimeOfFlightHelper");
-	c.def(py::init<float, int>(), "tof_width_ps"_a, "tof_n_std"_a);
+	c.def(py::init<float, int, float>(), "tof_width_ps"_a, "tof_n_std"_a,
+	      "tof_bin_width_ps"_a = 0.f);
 	c.def("getAlphaRange", &TimeOfFlightHelper::getAlphaRange);
 	c.def("getWeight", &TimeOfFlightHelper::getWeight);
 	c.def("getSigma", &TimeOfFlightHelper::getSigma);
 	c.def("getTruncWidth", &TimeOfFlightHelper::getTruncWidth);
 	c.def("getNorm", &TimeOfFlightHelper::getNorm);
+	c.def("getBinWidth_mm", &TimeOfFlightHelper::getBinWidth_mm);
+	c.def("getWeightUnit_mm", &TimeOfFlightHelper::getWeightUnit_mm);
 }
 }  // namespace yrt
 

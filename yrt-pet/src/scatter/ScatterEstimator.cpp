@@ -16,6 +16,10 @@
 #include "yrt-pet/utils/Timer.hpp"
 #include "yrt-pet/utils/Types.hpp"
 
+#include <cmath>
+#include <stdexcept>
+#include <string>
+
 #if BUILD_PYBIND11
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -99,6 +103,11 @@ void py_setup_scatterestimator(py::module& m)
 	c.def("useRandomsEstimates",
 	      &scatter::ScatterEstimator::useRandomsEstimates);
 	c.def("useSensitivity", &scatter::ScatterEstimator::useSensitivity);
+	c.def("setZeroOnFitFailure",
+	      &scatter::ScatterEstimator::setZeroOnFitFailure,
+	      "zero_on_fit_failure"_a);
+	c.def("getZeroOnFitFailure",
+	      &scatter::ScatterEstimator::getZeroOnFitFailure);
 }
 }  // namespace yrt
 
@@ -265,7 +274,25 @@ void ScatterEstimator::computeTailFittedScatterEstimate(
 
 	float fac = -1;
 	measureTimeTaken([this, &fac]() { fac = computeTailFittingFactor(); });
-	ASSERT(fac > 0.0f);
+	if (!(fac > 0.0f) || !std::isfinite(fac))
+	{
+		// Happens with no or very few counts in the scatter tails (empty
+		//  frames, early frames)
+		if (m_zeroOnFitFailure)
+		{
+			std::cout << "Warning: Tail-fitting factor is " << fac
+			          << ". The scatter estimate is set to zero."
+			          << std::endl;
+			fac = 0.0f;
+		}
+		else
+		{
+			throw std::runtime_error(
+			    "Tail-fitting failure: the factor is " + std::to_string(fac) +
+			    ". Use the zero-on-fit-failure option to write a zero scatter "
+			    "estimate instead.");
+		}
+	}
 
 	std::cout << "Applying tail-fit factor..." << std::endl;
 	measureTimeTaken([this, fac]() { mp_scatter_scs->scaleValues(fac); });
@@ -731,6 +758,16 @@ bool ScatterEstimator::useRandomsEstimates() const
 bool ScatterEstimator::useSensitivity() const
 {
 	return mp_sensitivityHis != nullptr;
+}
+
+void ScatterEstimator::setZeroOnFitFailure(bool zeroOnFitFailure)
+{
+	m_zeroOnFitFailure = zeroOnFitFailure;
+}
+
+bool ScatterEstimator::getZeroOnFitFailure() const
+{
+	return m_zeroOnFitFailure;
 }
 
 }  // namespace yrt::scatter

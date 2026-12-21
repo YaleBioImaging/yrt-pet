@@ -16,7 +16,14 @@ namespace yrt
 class TimeOfFlightHelper
 {
 public:
-	HOST_DEVICE_CALLABLE explicit TimeOfFlightHelper(float tof_width_ps, int tof_n_std = -1)
+	// tof_bin_width_ps: unit of the TOF weights.
+	//  - 0 (default): the weight is a density per mm of TOF position (the
+	//    integral over the TOF position is 1).
+	//  - > 0: the weight is a probability per TOF bin of this width (the
+	//    density multiplied by the bin width in mm). Use this when the
+	//    additive corrections (randoms, scatter) are given per TOF bin.
+	HOST_DEVICE_CALLABLE explicit TimeOfFlightHelper(
+	    float tof_width_ps, int tof_n_std = -1, float tof_bin_width_ps = 0.f)
 	{
 		const double tof_width_mm = tof_width_ps * SPEED_OF_LIGHT_MM_PS * 0.5;
 		// FWHM = sigma 2 sqrt(2 ln 2)
@@ -30,6 +37,12 @@ public:
 			m_truncWidth_mm = tof_n_std * m_sigma;
 		}
 		m_norm = 1 / (std::sqrt(2 * PI) * m_sigma);
+		m_binWidth_mm = 0.f;
+		if (tof_bin_width_ps > 0.f)
+		{
+			m_binWidth_mm = tof_bin_width_ps * SPEED_OF_LIGHT_MM_PS * 0.5;
+			m_norm *= m_binWidth_mm;
+		}
 	}
 
 	HOST_DEVICE_CALLABLE float getSigma() const
@@ -45,6 +58,21 @@ public:
 	HOST_DEVICE_CALLABLE float getNorm() const
 	{
 		return m_norm;
+	}
+
+	// TOF bin width as a length along the LOR (0: weights per mm)
+	HOST_DEVICE_CALLABLE float getBinWidth_mm() const
+	{
+		return m_binWidth_mm;
+	}
+
+	// Length along the LOR that the TOF weights are expressed per: the TOF
+	//  bin width, or 1 mm when the weights are densities per mm. Multiply a
+	//  TOF density per mm (for example a TOF scatter estimate) by this value
+	//  to bring it to the unit of the weights.
+	HOST_DEVICE_CALLABLE float getWeightUnit_mm() const
+	{
+		return m_binWidth_mm > 0.f ? m_binWidth_mm : 1.f;
 	}
 
 	~TimeOfFlightHelper() = default;
@@ -88,5 +116,6 @@ private:
 	float m_sigma;
 	float m_truncWidth_mm;
 	float m_norm;
+	float m_binWidth_mm;
 };
 }  // namespace yrt

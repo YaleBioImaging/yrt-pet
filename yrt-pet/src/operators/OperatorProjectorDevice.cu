@@ -29,7 +29,7 @@ void py_setup_operatorprojectordevice(py::module& m)
 	    m, "OperatorProjectorDevice");
 
 	c.def("addTOF", &OperatorProjectorDevice::addTOF, "tof_width_ps"_a,
-	      "tof_num_std"_a);
+	      "tof_num_std"_a, "tof_bin_width_ps"_a = 0.f);
 	c.def("addProjPSF", &OperatorProjectorDevice::addProjPSF,
 	      "proj_psf_fname"_a);
 
@@ -288,7 +288,8 @@ OperatorProjectorDevice::OperatorProjectorDevice(
 	if (pr_projParams.hasTOF())
 	{
 		setupTOFHelper(pr_projParams.getTOFWidth_ps(),
-		               pr_projParams.getTOFNumStd());
+		               pr_projParams.getTOFNumStd(),
+		               pr_projParams.getTOFBinWidth_ps());
 	}
 	if (!pr_projParams.projPsf_fname.empty())
 	{
@@ -318,9 +319,10 @@ std::unique_ptr<OperatorProjectorDevice> OperatorProjectorDevice::create(
 	throw std::runtime_error("Unsupported projector type");
 }
 
-void OperatorProjectorDevice::addTOF(float tofWidth_ps, int tofNumStd)
+void OperatorProjectorDevice::addTOF(float tofWidth_ps, int tofNumStd,
+                                     float tofBinWidth_ps)
 {
-	setupTOFHelper(tofWidth_ps, tofNumStd);
+	setupTOFHelper(tofWidth_ps, tofNumStd, tofBinWidth_ps);
 }
 
 void OperatorProjectorDevice::addProjPSF(const std::string& projPsf_fname)
@@ -366,11 +368,12 @@ unsigned int OperatorProjectorDevice::getBlockSize() const
 	return m_launchParams.blockSize;
 }
 
-void OperatorProjectorDevice::setupTOFHelper(float tofWidth_ps, int tofNumStd)
+void OperatorProjectorDevice::setupTOFHelper(float tofWidth_ps, int tofNumStd,
+                                             float tofBinWidth_ps)
 {
 	mp_tofHelper =
 	    std::make_unique<DeviceSynchronizedObject<TimeOfFlightHelper>>(
-	        tofWidth_ps, tofNumStd);
+	        tofWidth_ps, tofNumStd, tofBinWidth_ps);
 }
 
 UpdaterPointer OperatorProjectorDevice::getUpdaterDevicePointer()

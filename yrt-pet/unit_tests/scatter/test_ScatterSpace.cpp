@@ -686,6 +686,152 @@ TEST_CASE("scatterspace", "[scatterspace]")
 		}
 	}
 
-	// TODO: Add unit test for usage of getProjectionValueFromHistogramBin
+	SECTION("histogram-bin-tof")
+	{
+		auto scanner = yrt::util::test::makeFakeScanner();
+
+		// Two detectors on different angles and, if possible, rings
+		const yrt::det_id_t d1 = 0;
+		yrt::det_id_t d2 = scanner->detsPerRing / 3;
+		if (scanner->numRings > 1)
+		{
+			d2 += scanner->detsPerRing;
+		}
+		REQUIRE(d2 < scanner->getNumDets());
+
+		constexpr size_t NumTOFBins = 6;
+		yrt::ScatterSpace space(*scanner, NumTOFBins, 4, 16);
+		space.allocate();
+
+		// Each TOF bin holds a constant, different value
+		auto valueOfTOFBin = [](size_t t)
+		{ return 10.0f * static_cast<float>(t + 1); };
+		for (size_t t = 0; t < NumTOFBins; ++t)
+		{
+			for (size_t p1 = 0; p1 < 4; ++p1)
+			{
+				for (size_t a1 = 0; a1 < 16; ++a1)
+				{
+					for (size_t p2 = 0; p2 < 4; ++p2)
+					{
+						for (size_t a2 = 0; a2 < 16; ++a2)
+						{
+							space.setValue(t, p1, a1, p2, a2,
+							               valueOfTOFBin(t));
+						}
+					}
+				}
+			}
+		}
+
+		// negative-tof-swaps-detectors
+		{
+			for (const float tof_ps : {35.0f, 120.0f, 400.0f})
+			{
+				const yrt::histo_bin_t binPos =
+				    yrt::det_pair_tof_t{d1, d2, tof_ps};
+				const yrt::histo_bin_t binNeg =
+				    yrt::det_pair_tof_t{d2, d1, -tof_ps};
+
+				const auto posPos =
+				    space.histogramBinToScatterSpacePosition(binPos);
+				const auto posNeg =
+				    space.histogramBinToScatterSpacePosition(binNeg);
+
+				REQUIRE(posNeg.tof_ps == Approx(tof_ps));
+				REQUIRE(posNeg.tof_ps == Approx(posPos.tof_ps));
+				REQUIRE(posNeg.planePosition1 ==
+				        Approx(posPos.planePosition1));
+				REQUIRE(posNeg.angle1 == Approx(posPos.angle1));
+				REQUIRE(posNeg.planePosition2 ==
+				        Approx(posPos.planePosition2));
+				REQUIRE(posNeg.angle2 == Approx(posPos.angle2));
+
+				REQUIRE(space.getProjectionValueFromHistogramBin(binNeg) ==
+				        Approx(space.getProjectionValueFromHistogramBin(binPos)));
+			}
+		}
+
+		// positive-tof-keeps-detector-order
+		{
+			const yrt::histo_bin_t binTOF =
+			    yrt::det_pair_tof_t{d1, d2, 200.0f};
+			const yrt::histo_bin_t binNoTOF = yrt::det_pair_t{d1, d2};
+
+			const auto posTOF = space.histogramBinToScatterSpacePosition(binTOF);
+			const auto posNoTOF =
+			    space.histogramBinToScatterSpacePosition(binNoTOF);
+
+			REQUIRE(posTOF.tof_ps == Approx(200.0f));
+			REQUIRE(posNoTOF.tof_ps == Approx(0.0f));
+			REQUIRE(posTOF.planePosition1 == Approx(posNoTOF.planePosition1));
+			REQUIRE(posTOF.angle1 == Approx(posNoTOF.angle1));
+			REQUIRE(posTOF.planePosition2 == Approx(posNoTOF.planePosition2));
+			REQUIRE(posTOF.angle2 == Approx(posNoTOF.angle2));
+		}
+
+		// lookup-at-tof-bin-centers
+		{
+			for (size_t t = 0; t < NumTOFBins; ++t)
+			{
+				const float tof_ps = space.getTOF_ps(t);
+				const yrt::histo_bin_t binPos =
+				    yrt::det_pair_tof_t{d1, d2, tof_ps};
+				const yrt::histo_bin_t binNeg =
+				    yrt::det_pair_tof_t{d1, d2, -tof_ps};
+
+				REQUIRE(space.getProjectionValueFromHistogramBin(binPos) ==
+				        Approx(valueOfTOFBin(t)));
+				REQUIRE(space.getProjectionValueFromHistogramBin(binNeg) ==
+				        Approx(valueOfTOFBin(t)));
+			}
+		}
+
+		// lookup-between-tof-bin-centers
+		{
+			// Halfway between bins 1 and 2 is the average of the two
+			const float tof_ps =
+			    0.5f * (space.getTOF_ps(1) + space.getTOF_ps(2));
+			const yrt::histo_bin_t bin = yrt::det_pair_tof_t{d2, d1, -tof_ps};
+			REQUIRE(space.getProjectionValueFromHistogramBin(bin) ==
+			        Approx(0.5f * (valueOfTOFBin(1) + valueOfTOFBin(2))));
+		}
+
+		// lookup-beyond-tof-range-clamps
+		{
+			const float tof_ps = 2.0f * space.getMaxTOF_ps();
+			const yrt::histo_bin_t binPos =
+			    yrt::det_pair_tof_t{d1, d2, tof_ps};
+			const yrt::histo_bin_t binNeg =
+			    yrt::det_pair_tof_t{d1, d2, -tof_ps};
+			REQUIRE(space.getProjectionValueFromHistogramBin(binPos) ==
+			        Approx(valueOfTOFBin(NumTOFBins - 1)));
+			REQUIRE(space.getProjectionValueFromHistogramBin(binNeg) ==
+			        Approx(valueOfTOFBin(NumTOFBins - 1)));
+		}
+	}
+
+	SECTION("histogram-bin-single-tof-bin")
+	{
+		auto scanner = yrt::util::test::makeFakeScanner();
+		const yrt::det_id_t d1 = 0;
+		const yrt::det_id_t d2 = scanner->detsPerRing / 3;
+
+		yrt::ScatterSpace space(*scanner, 1, 4, 16);
+		space.allocate();
+		space.clearProjections(3.0f);
+
+		// With one TOF bin, the TOF value of the event does not matter
+		for (const float tof_ps : {-500.0f, -50.0f, 0.0f, 50.0f, 500.0f})
+		{
+			const yrt::histo_bin_t bin = yrt::det_pair_tof_t{d1, d2, tof_ps};
+			REQUIRE(space.getProjectionValueFromHistogramBin(bin) ==
+			        Approx(3.0f));
+		}
+		const yrt::histo_bin_t binNoTOF = yrt::det_pair_t{d1, d2};
+		REQUIRE(space.getProjectionValueFromHistogramBin(binNoTOF) ==
+		        Approx(3.0f));
+	}
+
 	// TODO: Add test for reading and writing files
 }

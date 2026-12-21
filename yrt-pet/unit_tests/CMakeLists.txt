@@ -42,6 +42,7 @@ set(SOURCES_ALGORITHMS
     operators/test_Siddon.cpp
     operators/test_PSF.cpp
     recon/test_ApplyThreshold.cpp
+    recon/test_CorrectorTOF.cpp
     recon/test_TimeAverageMove.cpp
     recon/test_UpdateEM.cpp
     scatter/test_SSS.cpp
@@ -76,7 +77,8 @@ add_test(test_runner_misc test_runner_misc)
 
 if (${BUILD_PYBIND11})
     set(SOURCE_PYTEST
-        test_datastruct.py)
+        test_datastruct.py
+        test_scatter_tof.py)
 
     add_pytest(YRTPET_UNIT "${SOURCE_PYTEST}"
         ${CMAKE_SOURCE_DIR}/unit_tests

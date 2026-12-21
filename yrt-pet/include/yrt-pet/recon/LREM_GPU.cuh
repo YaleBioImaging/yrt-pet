@@ -179,12 +179,12 @@ private:
 //  ProjectorUpdaterDeviceLR in H-update mode (see
 //  handoffs/09_H_update_acceleration_design.md)
 __global__ void computeHNumeratorLR_kernel(
-    CUImage forwImage, const float* pd_HBasis, double* pd_HNumerator,
+    RawImage forwImage, const float* pd_HBasis, double* pd_HNumerator,
     int rank, int numDynamicFrames, float globalScaleFactor,
     float measurementUniformValue,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
-    const TimeOfFlightHelper* pd_tofHelper, CUScannerParams scannerParams,
+    const TimeOfFlightHelper* pd_tofHelper, RawScannerParams scannerParams,
     int numRays, float denomThreshold, size_t batchSize);
 
 // YD: Stored H projections. Same traversal as computeHNumeratorLR_kernel, but
@@ -194,10 +194,10 @@ __global__ void computeHNumeratorLR_kernel(
 //  events of the chunk are grouped by subset (bin % numSubsets) in the store.
 //  Skipped events are stored with frame -1
 __global__ void storeHProjectionsLR_kernel(
-    CUImage forwImage, int rank, float globalScaleFactor,
+    RawImage forwImage, int rank, float globalScaleFactor,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
-    const TimeOfFlightHelper* pd_tofHelper, CUScannerParams scannerParams,
+    const TimeOfFlightHelper* pd_tofHelper, RawScannerParams scannerParams,
     int numRays, size_t batchSize, bin_t batchFirstBin, bin_t chunkFirstBin,
     int numSubsets, const size_t* pd_subsetOffsets, frame_t chunkFrameBegin,
     frame_t chunkFrameEnd, size_t capacity, float* pd_storedProjections,

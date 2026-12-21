@@ -501,8 +501,8 @@ void LREM_GPU::computeHNumeratorForLoadedBatch(size_t p_batchSize,
 	    dynamic_cast<ImageDevice*>(getMLEMImageBuffer());
 	ASSERT(inputImageForForwardProj_ptr != nullptr);
 	ASSERT(inputImageForForwardProj_ptr->isMemoryValid());
-	const CUImage inputImageForForwardProj =
-	    DeviceSynchronized::getCUImage(*inputImageForForwardProj_ptr);
+	const RawImage inputImageForForwardProj =
+		getRawImage(*inputImageForForwardProj_ptr);
 
 	// HBasis is rank x T
 	const std::array<size_t, 2> dims = projectorParams.HBasis.getDims();
@@ -530,8 +530,7 @@ void LREM_GPU::computeHNumeratorForLoadedBatch(size_t p_batchSize,
 		pd_tofHelper = mp_tofHelper->getDevicePointer();
 	}
 
-	const CUScannerParams scannerParams =
-	    DeviceSynchronized::getCUScannerParams(scanner);
+	const RawScannerParams scannerParams = getRawScannerParams(scanner);
 	const int numRays = projectorParams.numRays;
 
 	if (launchConfig.stream != nullptr)
@@ -1049,8 +1048,8 @@ void LREM_GPU::storeHProjectionsForChunk(const HPhaseChunk& pr_chunk)
 	    dynamic_cast<ImageDevice*>(getMLEMImageBuffer());
 	ASSERT(inputImageForForwardProj_ptr != nullptr);
 	ASSERT(inputImageForForwardProj_ptr->isMemoryValid());
-	const CUImage inputImageForForwardProj =
-	    DeviceSynchronized::getCUImage(*inputImageForForwardProj_ptr);
+	const RawImage inputImageForForwardProj =
+	    getRawImage(*inputImageForForwardProj_ptr);
 
 	const auto rank = static_cast<int>(projectorParams.HBasis.getDims()[0]);
 	const float globalScaleFactor = mp_corrector->getGlobalScalingFactor();
@@ -1059,8 +1058,7 @@ void LREM_GPU::storeHProjectionsForChunk(const HPhaseChunk& pr_chunk)
 	{
 		pd_tofHelper = mp_tofHelper->getDevicePointer();
 	}
-	const CUScannerParams scannerParams =
-	    DeviceSynchronized::getCUScannerParams(scanner);
+	const RawScannerParams scannerParams = getRawScannerParams(scanner);
 	const int numRays = projectorParams.numRays;
 
 	const BinIteratorRange binIter(pr_chunk.binBegin,
@@ -1378,11 +1376,11 @@ static_assert(globals::ThreadsPerBlockData % 32 == 0,
 //  (before correction factors). The gathering mirrors
 //  computeEMUpdateImage_kernel (OSEM_GPU.cu)
 __device__ __forceinline__ float projectEventWithRankAccumulation(
-    const CUImage& pr_forwImage,
+    const RawImage& pr_forwImage,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
     const TimeOfFlightHelper* pd_tofHelper,
-    const CUScannerParams& pr_scannerParams, int p_numRays, long p_eventId,
+    const RawScannerParams& pr_scannerParams, int p_numRays, long p_eventId,
     frame_t p_eventFrame, const float* pp_hValues, float* pp_rankAccum,
     int p_rank)
 {
@@ -1394,12 +1392,12 @@ __device__ __forceinline__ float projectEventWithRankAccumulation(
 	float3 p2{lor[3], lor[4], lor[5]};
 
 	// Subtract image offset
-	p1.x -= pr_forwImage.params.off_x;
-	p1.y -= pr_forwImage.params.off_y;
-	p1.z -= pr_forwImage.params.off_z;
-	p2.x -= pr_forwImage.params.off_x;
-	p2.y -= pr_forwImage.params.off_y;
-	p2.z -= pr_forwImage.params.off_z;
+	p1.x -= pr_forwImage.rawParams.off_x;
+	p1.y -= pr_forwImage.rawParams.off_y;
+	p1.z -= pr_forwImage.rawParams.off_z;
+	p2.x -= pr_forwImage.rawParams.off_x;
+	p2.y -= pr_forwImage.rawParams.off_y;
+	p2.z -= pr_forwImage.rawParams.off_z;
 
 	// Gather detector orientation if available
 	float3 n1 = {};
@@ -1428,17 +1426,17 @@ __device__ __forceinline__ float projectEventWithRankAccumulation(
 		if (p_numRays == 1)
 		{
 			projectSiddon<true, true, true, false, false, true>(
-			    update, pr_forwImage.devicePointer, nullptr, p1, p2, n1, n2,
+			    update, pr_forwImage.rawPointer, nullptr, p1, p2, n1, n2,
 			    p_eventFrame, pd_tofHelper, tofValue, pr_scannerParams,
-			    pr_forwImage.params, p_numRays, p_eventId, pp_hValues,
+			    pr_forwImage.rawParams, p_numRays, p_eventId, pp_hValues,
 			    pp_rankAccum, p_rank);
 		}
 		else
 		{
 			projectSiddon<true, true, true, true, false, true>(
-			    update, pr_forwImage.devicePointer, nullptr, p1, p2, n1, n2,
+			    update, pr_forwImage.rawPointer, nullptr, p1, p2, n1, n2,
 			    p_eventFrame, pd_tofHelper, tofValue, pr_scannerParams,
-			    pr_forwImage.params, p_numRays, p_eventId, pp_hValues,
+			    pr_forwImage.rawParams, p_numRays, p_eventId, pp_hValues,
 			    pp_rankAccum, p_rank);
 		}
 	}
@@ -1447,17 +1445,17 @@ __device__ __forceinline__ float projectEventWithRankAccumulation(
 		if (p_numRays == 1)
 		{
 			projectSiddon<true, false, true, false, false, true>(
-			    update, pr_forwImage.devicePointer, nullptr, p1, p2, n1, n2,
+			    update, pr_forwImage.rawPointer, nullptr, p1, p2, n1, n2,
 			    p_eventFrame, pd_tofHelper, tofValue, pr_scannerParams,
-			    pr_forwImage.params, p_numRays, p_eventId, pp_hValues,
+			    pr_forwImage.rawParams, p_numRays, p_eventId, pp_hValues,
 			    pp_rankAccum, p_rank);
 		}
 		else
 		{
 			projectSiddon<true, false, true, true, false, true>(
-			    update, pr_forwImage.devicePointer, nullptr, p1, p2, n1, n2,
+			    update, pr_forwImage.rawPointer, nullptr, p1, p2, n1, n2,
 			    p_eventFrame, pd_tofHelper, tofValue, pr_scannerParams,
-			    pr_forwImage.params, p_numRays, p_eventId, pp_hValues,
+			    pr_forwImage.rawParams, p_numRays, p_eventId, pp_hValues,
 			    pp_rankAccum, p_rank);
 		}
 	}
@@ -1533,12 +1531,12 @@ __device__ __forceinline__ void accumulateHNumeratorWarp(
 }
 
 __global__ void computeHNumeratorLR_kernel(
-    CUImage forwImage, const float* pd_HBasis, double* pd_HNumerator,
+    RawImage forwImage, const float* pd_HBasis, double* pd_HNumerator,
     int rank, int numDynamicFrames, float globalScaleFactor,
     float measurementUniformValue,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
-    const TimeOfFlightHelper* pd_tofHelper, CUScannerParams scannerParams,
+    const TimeOfFlightHelper* pd_tofHelper, RawScannerParams scannerParams,
     int numRays, float denomThreshold, size_t batchSize)
 {
 	constexpr int MaxRank = ProjectorUpdaterDeviceLR::MaxRankForHAccumulation;
@@ -1682,10 +1680,10 @@ __global__ void computeHNumeratorLR_kernel(
 }
 
 __global__ void storeHProjectionsLR_kernel(
-    CUImage forwImage, int rank, float globalScaleFactor,
+    RawImage forwImage, int rank, float globalScaleFactor,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
-    const TimeOfFlightHelper* pd_tofHelper, CUScannerParams scannerParams,
+    const TimeOfFlightHelper* pd_tofHelper, RawScannerParams scannerParams,
     int numRays, size_t batchSize, bin_t batchFirstBin, bin_t chunkFirstBin,
     int numSubsets, const size_t* pd_subsetOffsets, frame_t chunkFrameBegin,
     frame_t chunkFrameEnd, size_t capacity, float* pd_storedProjections,

@@ -13,6 +13,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <tuple>
+#include <vector>
+
 namespace py = pybind11;
 using namespace pybind11::literals;
 
@@ -24,6 +27,38 @@ void py_setup_io(py::module& m)
 	      "input_format"_a, "scanner"_a, "plugin_options"_a);
 	m.def("getProjector", io::getProjector, "projector_name"_a);
 	m.def("possibleFormats", io::possibleFormats);
+	m.def(
+	    "getPluginOptions",
+	    []()
+	    {
+		    // Options of all the formats, as registered by the executables.
+		    //  Returns a list of (format, option name, type) tuples.
+		    const plugin::OptionsList allOptions =
+		        plugin::PluginRegistry::instance().getAllOptions();
+		    std::vector<std::tuple<std::string, std::string, std::string>> out;
+		    for (const auto& [format, options] : allOptions)
+		    {
+			    for (const auto& [name, info] : options)
+			    {
+				    std::string typeName;
+				    switch (std::get<1>(info))
+				    {
+				    case io::TypeOfArgument::STRING: typeName = "string"; break;
+				    case io::TypeOfArgument::INT: typeName = "int"; break;
+				    case io::TypeOfArgument::FLOAT: typeName = "float"; break;
+				    case io::TypeOfArgument::BOOL: typeName = "bool"; break;
+				    case io::TypeOfArgument::VECTOR_OF_STRINGS:
+					    typeName = "vector_of_strings";
+					    break;
+				    default: typeName = "none"; break;
+				    }
+				    out.emplace_back(format, name, typeName);
+			    }
+		    }
+		    return out;
+	    },
+	    "List the options of all the input format plugins, as (format, "
+	    "option name, type) tuples");
 }
 }  // namespace yrt
 

@@ -118,6 +118,32 @@ def test_tof_beyond_axis_flagged():
     np.testing.assert_array_equal(in_range, [True, True, False, False])
 
 
+# %% Plugin options
+
+
+def test_parse_plugin_options():
+    registered = [('FMT_A', 'time_start', 'int'),
+                  ('FMT_A', 'time_window', 'float'),
+                  ('FMT_A', 'lut_dir', 'string'),
+                  ('FMT_B', 'flag_tof', 'bool')]
+    out = dst.parse_plugin_options(
+        ['time_start=120000', 'time_window=2.2e-9', 'lut_dir=/a/b'],
+        registered)
+    assert out == {'time_start': 120000, 'time_window': 2.2e-9,
+                   'lut_dir': '/a/b', 'flag_tof': None}
+    assert isinstance(out['time_start'], int)
+    assert dst.parse_plugin_options(['flag_tof=true'],
+                                    registered)['flag_tof'] is True
+    with pytest.raises(ValueError):
+        dst.parse_plugin_options(['not_an_option=1'], registered)
+
+
+def test_registered_plugin_options_cover_listmode():
+    registered = yrt.getPluginOptions()
+    assert len(registered) > 0
+    assert all(len(r) == 3 for r in registered)
+
+
 # %% Pooling helpers
 
 

@@ -383,23 +383,68 @@ def save_scs(scanner, data, fname):
     scs.writeToFile(fname)
 
 
-def parse_plugin_options(options):
-    """Turn ['key=value', ...] into a dict, with int, float or str values."""
-    out = {}
+def _guess_value(value):
+    for cast in (int, float):
+        try:
+            return cast(value)
+        except ValueError:
+            continue
+    return value
+
+
+def _cast_value(key, value, type_name):
+    if type_name == 'int':
+        return int(value)
+    if type_name == 'float':
+        return float(value)
+    if type_name == 'bool':
+        if value.lower() in ('1', 'true', 'yes', 'on'):
+            return True
+        if value.lower() in ('0', 'false', 'no', 'off'):
+            return False
+        raise ValueError(f'Plugin option "{key}" expects a boolean, got '
+                         f'"{value}"')
+    if type_name == 'vector_of_strings':
+        return value.split(',')
+    if type_name == 'string':
+        return value
+    return _guess_value(value)
+
+
+def parse_plugin_options(options, registered=None):
+    """Turn ['key=value', ...] into the dict that openProjectionData expects.
+
+    Parameters
+    ----------
+    options : list of str
+        Options given on the command line, as key=value.
+    registered : list of (format, name, type), optional
+        Options of all the plugins, from yrt.getPluginOptions(). As in the
+        yrt-pet executables, every registered option is passed, as None
+        (empty) when it is not given, since plugins read their options
+        without checking that they are present. Given values are converted
+        to the registered type.
+    """
+    types = {name: type_name for _, name, type_name in registered or []}
+    out = {name: None for name in types}
     for opt in options or []:
         if '=' not in opt:
             raise ValueError(f'Plugin option "{opt}" is not of the form '
                              'key=value')
         key, value = opt.split('=', 1)
-        for cast in (int, float):
-            try:
-                out[key] = cast(value)
-                break
-            except ValueError:
-                continue
-        else:
-            out[key] = value
+        if types and key not in types:
+            raise ValueError(f'Unknown plugin option "{key}". Known options: '
+                             + ', '.join(sorted(types)))
+        out[key] = _cast_value(key, value, types.get(key))
     return out
+
+
+def get_registered_plugin_options():
+    if hasattr(yrt, 'getPluginOptions'):
+        return yrt.getPluginOptions()
+    print('Warning: this build of pyyrtpet has no getPluginOptions, only the '
+          'given plugin options are passed', file=sys.stderr)
+    return None
 
 
 # %% Command line
@@ -432,7 +477,8 @@ def run_shape(args):
     print(f'TOF axis: 0 to {geom.max_tof_ps:.1f} ps, {geom.n_tof} bins of '
           f'{geom.tof_step_ps:.1f} ps ({geom.tof_step_mm:.2f} mm)')
 
-    options = parse_plugin_options(args.plugin_option)
+    options = parse_plugin_options(args.plugin_option,
+                                   get_registered_plugin_options())
     lm = yrt.openProjectionData(args.prompts, args.prompts_format, scanner,
                                 options)
     det_pos = get_detector_positions(scanner)

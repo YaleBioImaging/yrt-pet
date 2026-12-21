@@ -569,7 +569,8 @@ void convertToHistogram3DInternal(const ProjectionData& dat,
                                   Histogram3D& histoOut,
                                   const DetectorMask* detectorMask)
 {
-	if (const auto* histoIn = dynamic_cast<const Histogram*>(&dat))
+	const auto* histoIn = dynamic_cast<const Histogram*>(&dat);
+	if (histoIn != nullptr)
 	{
 		convertHistogramToHistogram3DInternal<UseDetectorMask, PrintProgress>(
 		    *histoIn, histoOut, detectorMask);

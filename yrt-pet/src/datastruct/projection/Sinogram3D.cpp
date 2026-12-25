@@ -41,7 +41,7 @@ void py_setup_sinogram3d(pybind11::module& m)
 	    .def("validate", &SinogramParams::validate)
 	    .def_static("fromScanner", &SinogramParams::fromScanner,
 	                py::arg("scanner"), py::arg("numPhi"), py::arg("numR"),
-	                py::arg("span"), py::arg("maxRingDiff") = 0,
+	                py::arg("span"), py::arg("maxRingDiff"),
 	                py::arg("numTOF") = 1)
 	    .def_static("fromFile", &SinogramParams::fromFile, py::arg("filename"),
 	                py::arg("scanner"));
@@ -151,13 +151,9 @@ void SinogramParams::validate(const Scanner& scanner)
 	ASSERT_MSG(numR > 0, "SinogramParams: numR must be > 0");
 	ASSERT_MSG(numTOF > 0, "SinogramParams: numTOF must be > 0");
 	ASSERT_MSG(span > 0, "SinogramParams: span must be > 0");
-	ASSERT_MSG(maxRingDiff > 0,
-	           "SinogramParams: maxRingDiff must be > 0 (set to "
-	           "scanner.maxRingDiff or a smaller value)");
-	ASSERT_MSG(maxRingDiff <= scanner.maxRingDiff,
-	           "SinogramParams: maxRingDiff exceeds scanner.maxRingDiff");
 	ASSERT_MSG(maxRingDiff < scanner.numRings,
-	           "SinogramParams: maxRingDiff must be < numRings");
+	           "SinogramParams: maxRingDiff must be < numRings "
+	           "(rings are 0..numRings-1, max diff = numRings-1)");
 
 	numSegSide = maxRingDiff / span + 1;
 
@@ -184,7 +180,7 @@ SinogramParams SinogramParams::fromScanner(const Scanner& scanner,
 	p.numR = numR;
 	p.numTOF = numTOF;
 	p.span = span;
-	p.maxRingDiff = (maxRingDiff == 0) ? scanner.maxRingDiff : maxRingDiff;
+	p.maxRingDiff = maxRingDiff;
 	p.validate(scanner);
 	return p;
 }

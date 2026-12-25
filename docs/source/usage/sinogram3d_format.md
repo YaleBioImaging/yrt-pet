@@ -20,13 +20,13 @@ scatter estimation algorithms that expect standard PET sinogram coordinates.
 A `SinogramParams` object fully describes a sinogram geometry.
 User-specified fields:
 
-| Field         | Description                                             |
-|---------------|---------------------------------------------------------|
-| `numPhi`      | Number of view-angle bins over $[0, \pi)$               |
-| `numR`        | Number of radial-offset bins over $(-R, R)$             |
-| `span`        | Axial compression factor (1 = no compression)           |
-| `maxRingDiff` | Maximum ring difference included (0 = scanner maximum)  |
-| `numTOF`      | Number of TOF bins (1 for non-TOF data)                 |
+| Field         | Description                                                                  |
+|---------------|------------------------------------------------------------------------------|
+| `numPhi`      | Number of view-angle bins over $[0, \pi)$                                    |
+| `numR`        | Number of radial-offset bins over $(-R, R)$                                  |
+| `span`        | Axial compression factor (1 = no compression)                                |
+| `maxRingDiff` | Max ring difference to include; 0 = direct planes, `numRings-1` = all planes |
+| `numTOF`      | Number of TOF bins (1 for non-TOF data)                                      |
 
 Derived (read-only) fields:
 
@@ -46,7 +46,7 @@ params = yrt.SinogramParams.fromScanner(
     numPhi=200,
     numR=200,
     span=11,
-    maxRingDiff=0,   # 0 = scanner maximum
+    maxRingDiff=scanner.numRings - 1,  # or 0 for direct planes only
     numTOF=1)
 ```
 
@@ -117,7 +117,7 @@ not embedded in the file; it must be supplied separately.
 
 // Build params from scanner
 const SinogramParams params =
-    SinogramParams::fromScanner(scanner, 200, 200, 11, 0, 1);
+    SinogramParams::fromScanner(scanner, 200, 200, 11, scanner.numRings - 1);
 
 // Allocate and fill
 Sinogram3DOwned sino(scanner, params);
@@ -145,7 +145,8 @@ import pyyrtpet as yrt
 import numpy as np
 
 scanner = yrt.Scanner("myscanner.json")
-params = yrt.SinogramParams.fromScanner(scanner, 200, 200, 11)
+params = yrt.SinogramParams.fromScanner(scanner, 200, 200, 11,
+                                        scanner.numRings - 1)
 
 # Allocate
 sino = yrt.Sinogram3DOwned(scanner, params)
@@ -192,29 +193,77 @@ h3d = yrt.sinoToHistogram3D(sino)
 The C++ headers are in
 `include/yrt-pet/datastruct/projection/SinogramConverter.hpp`.
 
+## 3-D FBP reconstruction (`fbp3d.py`)
+
+The `fbp3d` Python module implements analytic 3-D reconstruction from a
+Sinogram3D using the exact **Colsher (1980)** filter.
+
+### Algorithm
+
+For each sinogram segment (group of planes at the same axial inclination β):
+
+1. For each view angle φ, the 2-D array `[num_planes × numR]` of radial
+   profiles is assembled.
+2. The exact Colsher 2-D filter is applied in `(ρ_r, ρ_z)` Fourier space.
+   The filter accounts for the segment inclination β and the scanner
+   acceptance angle ψ = arctan(maxRingDiff × ring_pitch / 2R).
+3. Each filtered plane is backprojected into every image z-slice it spans,
+   then slices are normalised by the number of contributing planes.
+
+The Colsher inverse filter (eq. 16/17 of Colsher 1980) is:
+
+```
+H_β⁻¹(ρ, α) = ψρ / arcsin(sin ψ / √q)   q > sin²ψ
+             = 2ψρ / π                    q ≤ sin²ψ
+```
+
+where `ρ = √(ρ_r² + ρ_z²)` and `q = (ρ_z² + ρ_r² sin²β) / ρ²`.
+
+### Python API
+
+```python3
+from pyyrtpet.fbp3d import fbp3d
+
+volume = fbp3d(sino, scanner,
+               image_size=200,
+               fov=400.0,
+               window='hann',   # 'none', 'hann', 'hamming'
+               verbose=True)
+# volume: numpy array [numRings, image_size, image_size], float32
+```
+
+### CLI
+
+```
+python -m pyyrtpet.fbp3d \
+    --scanner myscanner.json \
+    --input   frame0.sino \
+    --output  image.rawd \
+    --image_size 200 \
+    --fov 400 \
+    --window hann
+```
+
+Output is a raw float32 array (`.rawd`) or NumPy file (`.npy`).
+
 ## Command-line: `yrtpet_make_sinogram`
 
-The `yrtpet_make_sinogram` executable bins a list-mode file into one `.sino`
-file per time frame plus a manifest:
+The `yrtpet_make_sinogram` executable bins a list-mode file into a `.sino` file.
 
 ```
 yrtpet_make_sinogram \
-    --scanner   myscanner.json \
-    --format    LM \
-    --input     scan.lm \
-    --out       output/scan \
-    --num_phi   200 \
-    --num_r     200 \
-    --span      11 \
-    --dyn       framing.dyn
+    --scanner myscanner.json \
+    --format  LM \
+    --input   scan.lm \
+    --out     frame0.sino \
+    --num_phi 200 \
+    --num_r   200 \
+    --span    11
 ```
 
-This produces `output/scan_frame000.sino`, `output/scan_frame001.sino`, …
-and `output/scan_manifest.txt`.
-
-When `--dyn` is omitted, uniform frames of `--time_step` milliseconds are used
-(default 1000 ms).  `--max_ring_diff 0` (the default) includes all ring pairs
-allowed by the scanner.
+The default for `--max_ring_diff` is the scanner's maximum ring difference.
+Pass `--max_ring_diff 0` for direct planes only.  `--span 1` disables axial
+compression.
 
 ## Corrector and projector integration
 

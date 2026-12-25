@@ -50,10 +50,9 @@ struct SinogramParams
 	// Compute derived fields and assert inputs are coherent with scanner.
 	void validate(const Scanner& scanner);
 
-	// Convenience constructor.  maxRingDiff=0 uses scanner.maxRingDiff.
 	static SinogramParams fromScanner(const Scanner& scanner, size_t numPhi,
 	                                  size_t numR, size_t span,
-	                                  size_t maxRingDiff = 0,
+	                                  size_t maxRingDiff,
 	                                  size_t numTOF = 1);
 
 	// Read SinogramParams from the header of a Sinogram3D binary file.

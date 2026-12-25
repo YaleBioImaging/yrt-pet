@@ -172,8 +172,8 @@ TEST_CASE("sino-converter-fillFromListMode-counts-conserved",
 	sino::fillFromListMode(sino, lm, 2);
 
 	const double total = sumProjections(sino);
-	// All events are same-ring → ring diff = 0 ≤ maxRingDiff; all
-	// should land in the sinogram (no out-of-range drops).
+	// All events are same-ring (ring diff = 0) and maxRingDiff = 0 means
+	// direct planes only, so all events must land in the sinogram.
 	REQUIRE(total == Approx(static_cast<double>(numEvents)));
 }
 
@@ -195,7 +195,7 @@ TEST_CASE("sino-converter-fromHistogram3D-span1-identity",
 		h3d->setProjectionValue(b, 1.0f);
 
 	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 24, 40, 1, 0);
+	    SinogramParams::fromScanner(*scanner, 24, 40, 1, scanner->numRings - 1);
 	auto sino = sino::fromHistogram3D(*h3d, params);
 
 	const double h3dTotal = sumProjections(*h3d);

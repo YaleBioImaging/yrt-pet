@@ -255,11 +255,17 @@ def backproject_2d(sino_filt, phi_arr, r_arr, image_size, pixel_size):
 
 
 def _histogram_to_sino_arr(histo, sino_params):
-    """Convert a Histogram (or Histogram3D) to a [numZ, numPhi, numR] array.
+    """Convert a Histogram (or Histogram3D or Sinogram3D) to a
+    [numZ, numPhi, numR] array.
 
-    Uses ``convertToHistogram3D`` then ``sinoFromHistogram3D``.
+    If ``histo`` is already a ``Sinogram3D`` (e.g. loaded from a .sino file
+    with ``openProjectionData``), its numpy buffer is returned directly.
+    This avoids calling ``Sinogram3D::getLOR`` which does a phmap inverse
+    lookup that fails for bins outside the scanner minAngDiff range.
     """
     yrt = _get_yrt()
+    if isinstance(histo, yrt.Sinogram3D):
+        return np.asarray(histo)[0].copy()
     if isinstance(histo, yrt.Histogram3D):
         h3d = histo
     else:
@@ -304,8 +310,12 @@ def _scatter_to_sino_arr(scatter, sino, num_z, num_phi, num_r):
 def _acf_from_mu(mu_image, scanner, sino):
     """Forward-project a mu-map to produce a line-integral sinogram.
 
-    Uses the Siddon projector.  The returned array must be multiplied by
-    ``mu_scale`` and exponentiated by the caller.
+    Uses the Siddon projector via ``forwProject`` into a ``Histogram3DOwned``
+    (where ``getLOR`` does a direct det-pair table lookup) and then remaps to
+    sinogram coordinates with ``sinoFromHistogram3D``.  Projecting directly
+    into a ``Sinogram3DOwned`` is avoided because ``Sinogram3D::getLOR`` does
+    a phmap inverse lookup that fails for bins outside the scanner's
+    minAngDiff range.
 
     Parameters
     ----------
@@ -321,17 +331,11 @@ def _acf_from_mu(mu_image, scanner, sino):
         Line integrals ∫ μ dl in image units × mm.
     """
     yrt = _get_yrt()
-    params = sino.getParams()
-    acf_sino = yrt.Sinogram3DOwned(scanner, params)
-    acf_sino.allocate()
-    acf_sino.clearProjections(0.0)
-
-    proj_params = yrt.ProjectorParams(scanner)
-    proj_params.setProjector('Siddon')
-    bin_iter = acf_sino.getBinIter(1, 0)
-    op = yrt.OperatorProjector(proj_params, bin_iter)
-    op.applyA(mu_image, acf_sino)
-
+    h3d = yrt.Histogram3DOwned(scanner)
+    h3d.allocate()
+    h3d.clearProjections(0.0)
+    yrt.forwProject(scanner, mu_image, h3d)
+    acf_sino = yrt.sinoFromHistogram3D(h3d, sino.getParams())
     return np.asarray(acf_sino)[0].copy()
 
 

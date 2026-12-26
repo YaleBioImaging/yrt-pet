@@ -661,15 +661,27 @@ def main(argv=None):
         if args.norm_format is None:
             sys.exit(
                 '--norm_format is required when --norm is specified.')
-        norm_histo = yrt.openProjectionData(
-            args.norm, args.norm_format, scanner, {})
+        if args.norm_format.upper() == 'SINO':
+            _p = yrt.SinogramParams.fromFile(args.norm, scanner)
+            _s = yrt.Sinogram3DOwned(scanner, _p)
+            _s.readFromFile(args.norm)
+            norm_histo = _s
+        else:
+            norm_histo = yrt.openProjectionData(
+                args.norm, args.norm_format, scanner, {})
 
     if args.randoms is not None:
         if args.randoms_format is None:
             sys.exit(
                 '--randoms_format is required when --randoms is specified.')
-        randoms_histo = yrt.openProjectionData(
-            args.randoms, args.randoms_format, scanner, {})
+        if args.randoms_format.upper() == 'SINO':
+            _p = yrt.SinogramParams.fromFile(args.randoms, scanner)
+            _s = yrt.Sinogram3DOwned(scanner, _p)
+            _s.readFromFile(args.randoms)
+            randoms_histo = _s
+        else:
+            randoms_histo = yrt.openProjectionData(
+                args.randoms, args.randoms_format, scanner, {})
 
     if args.scatter is not None:
         if args.scatter_format is None:

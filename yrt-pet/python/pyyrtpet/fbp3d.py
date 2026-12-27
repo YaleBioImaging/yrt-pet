@@ -307,15 +307,14 @@ def _scatter_to_sino_arr(scatter, sino, num_z, num_phi, num_r):
     return scatter_arr
 
 
-def _acf_from_mu(mu_image, scanner, sino):
+def _acf_from_mu(mu_image, scanner, sino, use_gpu=False):
     """Forward-project a mu-map to produce a line-integral sinogram.
 
-    Uses the Siddon projector via ``forwProject`` into a ``Histogram3DOwned``
-    (where ``getLOR`` does a direct det-pair table lookup) and then remaps to
-    sinogram coordinates with ``sinoFromHistogram3D``.  Projecting directly
-    into a ``Sinogram3DOwned`` is avoided because ``Sinogram3D::getLOR`` does
-    a phmap inverse lookup that fails for bins outside the scanner's
-    minAngDiff range.
+    Projects directly into a ``Sinogram3DOwned`` matching the reference
+    sinogram geometry.  ``Sinogram3D::getLOR`` uses ``getDetPairApprox``
+    (a pure geometric calculation), so it is safe for all sinogram bins
+    including those outside the scanner's minAngDiff range.  This avoids the
+    full Histogram3D (all scanner LORs) which is much larger and slow.
 
     Parameters
     ----------
@@ -324,6 +323,8 @@ def _acf_from_mu(mu_image, scanner, sino):
     scanner : Scanner
     sino : Sinogram3D
         Reference sinogram (geometry only; its data are not used).
+    use_gpu : bool
+        Forward-project on GPU (requires CUDA build).
 
     Returns
     -------
@@ -331,17 +332,17 @@ def _acf_from_mu(mu_image, scanner, sino):
         Line integrals ∫ μ dl in image units × mm.
     """
     yrt = _get_yrt()
-    h3d = yrt.Histogram3DOwned(scanner)
-    h3d.allocate()
-    h3d.clearProjections(0.0)
-    yrt.forwProject(scanner, mu_image, h3d)
-    acf_sino = yrt.sinoFromHistogram3D(h3d, sino.getParams())
-    return np.asarray(acf_sino)[0].copy()
+    params = sino.getParams()
+    sino_out = yrt.Sinogram3DOwned(scanner, params)
+    sino_out.allocate()
+    sino_out.clearProjections(0.0)
+    yrt.forwProject(scanner, mu_image, sino_out, use_gpu=use_gpu)
+    return np.asarray(sino_out)[0].copy()
 
 
 def precorrect_sinogram(sino, scanner, norm=None, randoms=None,
                         scatter=None, mu_image=None, mu_scale=1.0,
-                        verbose=False):
+                        use_gpu=False, verbose=False):
     """Apply pre-corrections to a sinogram before 3-D FBP.
 
     Returns a corrected float32 array of shape [numZ, numPhi, numR]
@@ -367,6 +368,8 @@ def precorrect_sinogram(sino, scanner, norm=None, randoms=None,
         Attenuation map.  Forward-projected with Siddon to get ACF.
     mu_scale : float
         Converts mu image values to mm⁻¹ (e.g. 0.1 for cm⁻¹ input).
+    use_gpu : bool
+        Use GPU Siddon for mu forward projection (requires CUDA build).
     verbose : bool
 
     Returns
@@ -409,7 +412,7 @@ def precorrect_sinogram(sino, scanner, norm=None, randoms=None,
         if verbose:
             print('  pre-correction: computing attenuation (Siddon)',
                   flush=True)
-        li_arr = _acf_from_mu(mu_image, scanner, sino)
+        li_arr = _acf_from_mu(mu_image, scanner, sino, use_gpu=use_gpu)
         arr *= np.exp(li_arr * float(mu_scale))
 
     return arr
@@ -422,7 +425,7 @@ def precorrect_sinogram(sino, scanner, norm=None, randoms=None,
 
 def fbp3d(sino, scanner, image_size=None, fov=None, window='hann',
           norm=None, randoms=None, scatter=None, mu_image=None,
-          mu_scale=1.0, verbose=False):
+          mu_scale=1.0, use_gpu=False, verbose=False):
     """Reconstruct a 3-D image from a Sinogram3D using 3-D FBP.
 
     Uses the exact Colsher (1980) 2-D filter.  Each segment (group of
@@ -453,6 +456,8 @@ def fbp3d(sino, scanner, image_size=None, fov=None, window='hann',
         Attenuation map (NIfTI Image); line integrals computed with Siddon.
     mu_scale : float
         Scale factor converting mu image units to mm⁻¹ (default 1.0).
+    use_gpu : bool
+        Use GPU Siddon for mu forward projection (requires CUDA build).
     verbose : bool
 
     Returns
@@ -495,7 +500,7 @@ def fbp3d(sino, scanner, image_size=None, fov=None, window='hann',
             sino, scanner,
             norm=norm, randoms=randoms, scatter=scatter,
             mu_image=mu_image, mu_scale=mu_scale,
-            verbose=verbose)
+            use_gpu=use_gpu, verbose=verbose)
     else:
         arr = np.asarray(sino)[0].copy()   # [numZ, numPhi, numR], float32
 
@@ -632,6 +637,9 @@ def _build_parser():
     corr.add_argument('--mu_scale', type=float, default=1.0, metavar='S',
                       help='Scale factor converting mu values to mm⁻¹ '
                            '(e.g. 0.1 for cm⁻¹ input) (default: %(default)s)')
+    corr.add_argument('--use_gpu', action='store_true',
+                      help='Use GPU Siddon for mu forward projection '
+                           '(requires CUDA build)')
 
     p.add_argument('-v', '--verbose', action='store_true',
                    help='Print progress messages')
@@ -705,6 +713,7 @@ def main(argv=None):
                    scatter=scatter_spc,
                    mu_image=mu_img,
                    mu_scale=args.mu_scale,
+                   use_gpu=args.use_gpu,
                    verbose=args.verbose)
 
     if args.output.endswith('.npy'):

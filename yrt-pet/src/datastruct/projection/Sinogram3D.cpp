@@ -32,6 +32,8 @@ void py_setup_sinogram3d(pybind11::module& m)
 	// SinogramParams
 	py::class_<SinogramParams>(m, "SinogramParams")
 	    .def(py::init<>())
+	    .def(py::init<const Scanner&, const std::string&>(), py::arg("scanner"),
+	         py::arg("filename"))
 	    .def_readwrite("numPhi", &SinogramParams::numPhi)
 	    .def_readwrite("numR", &SinogramParams::numR)
 	    .def_readwrite("numTOF", &SinogramParams::numTOF)
@@ -48,10 +50,10 @@ void py_setup_sinogram3d(pybind11::module& m)
 	                py::arg("span"), py::arg("maxRingDiff"),
 	                py::arg("numTOF") = 1)
 	    .def("writeToFile", &SinogramParams::writeToFile, py::arg("fname"))
-	    .def("readFromFile", &SinogramParams::readFromFile, py::arg("fname"),
-	         py::arg("scanner"))
-	    .def_static("fromFile", &SinogramParams::fromFile, py::arg("filename"),
-	                py::arg("scanner"));
+	    .def("readFromFile", &SinogramParams::readFromFile, py::arg("scanner"),
+	         py::arg("fname"))
+	    .def_static("fromFile", &SinogramParams::fromFile, py::arg("scanner"),
+	                py::arg("filename"));
 
 	// Sinogram3D abstract base
 	auto c = py::class_<Sinogram3D, Histogram>(m, "Sinogram3D",
@@ -192,6 +194,12 @@ SinogramParams SinogramParams::fromScanner(const Scanner& scanner,
 	return p;
 }
 
+SinogramParams::SinogramParams(const Scanner& scanner,
+                               const std::string& filename)
+{
+	*this = fromFile(scanner, filename);
+}
+
 void SinogramParams::writeToFile(const std::string& fname) const
 {
 	std::ofstream f(fname);
@@ -210,8 +218,8 @@ void SinogramParams::writeToFile(const std::string& fname) const
 	  << "}\n";
 }
 
-void SinogramParams::readFromFile(const std::string& fname,
-                                  const Scanner& scanner)
+void SinogramParams::readFromFile(const Scanner& scanner,
+                                  const std::string& fname)
 {
 	std::ifstream f(fname);
 	if (!f.is_open())
@@ -221,21 +229,21 @@ void SinogramParams::readFromFile(const std::string& fname,
 		    std::make_error_code(std::errc::no_such_file_or_directory));
 	}
 	const json sp = json::parse(f);
-	numPhi      = sp.at("numPhi").get<size_t>();
-	numR        = sp.at("numR").get<size_t>();
-	numTOF      = sp.at("numTOF").get<size_t>();
-	span        = sp.at("span").get<size_t>();
+	numPhi = sp.at("numPhi").get<size_t>();
+	numR = sp.at("numR").get<size_t>();
+	numTOF = sp.at("numTOF").get<size_t>();
+	span = sp.at("span").get<size_t>();
 	maxRingDiff = sp.at("maxRingDiff").get<size_t>();
 	validate(scanner);
 }
 
-SinogramParams SinogramParams::fromFile(const std::string& filename,
-                                        const Scanner& scanner)
+SinogramParams SinogramParams::fromFile(const Scanner& scanner,
+                                        const std::string& filename)
 {
 	const auto spPath =
 	    std::filesystem::path(filename).replace_extension(".sinoparams");
 	SinogramParams p;
-	p.readFromFile(spPath.string(), scanner);
+	p.readFromFile(scanner, spPath.string());
 	return p;
 }
 
@@ -622,7 +630,7 @@ std::unique_ptr<ProjectionData>
     Sinogram3DOwned::create(const Scanner& scanner, const std::string& filename,
                             const io::OptionsResult& /*options*/)
 {
-	SinogramParams params = SinogramParams::fromFile(filename, scanner);
+	SinogramParams params = SinogramParams::fromFile(scanner, filename);
 	return std::make_unique<Sinogram3DOwned>(scanner, params, filename);
 }
 

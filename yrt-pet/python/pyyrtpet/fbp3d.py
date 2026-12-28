@@ -658,7 +658,7 @@ def main(argv=None):
         sys.exit(str(exc))
 
     scanner = yrt.Scanner(args.scanner)
-    params  = yrt.SinogramParams.fromFile(args.input, scanner)
+    params  = yrt.SinogramParams.fromFile(scanner, args.input)
     sino    = yrt.Sinogram3DOwned(scanner, params)
     sino.readFromFile(args.input)
 
@@ -673,7 +673,7 @@ def main(argv=None):
             sys.exit(
                 '--norm_format is required when --norm is specified.')
         if args.norm_format.upper() == 'SINO':
-            _p = yrt.SinogramParams.fromFile(args.norm, scanner)
+            _p = yrt.SinogramParams.fromFile(scanner, args.norm)
             _s = yrt.Sinogram3DOwned(scanner, _p)
             _s.readFromFile(args.norm)
             norm_histo = _s
@@ -686,7 +686,7 @@ def main(argv=None):
             sys.exit(
                 '--randoms_format is required when --randoms is specified.')
         if args.randoms_format.upper() == 'SINO':
-            _p = yrt.SinogramParams.fromFile(args.randoms, scanner)
+            _p = yrt.SinogramParams.fromFile(scanner, args.randoms)
             _s = yrt.Sinogram3DOwned(scanner, _p)
             _s.readFromFile(args.randoms)
             randoms_histo = _s

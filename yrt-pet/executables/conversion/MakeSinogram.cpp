@@ -58,9 +58,9 @@ int main(int argc, char** argv)
 		    true, io::TypeOfArgument::STRING, "", inputGroup, "f");
 
 		// ---- Output ----
-		registry.registerArgument(
-		    "out", "Output .sino file path.", true,
-		    io::TypeOfArgument::STRING, "", outputGroup, "o");
+		registry.registerArgument("out", "Output .sino file path.", true,
+		                          io::TypeOfArgument::STRING, "", outputGroup,
+		                          "o");
 
 		// ---- Sinogram geometry ----
 		registry.registerArgument(
@@ -79,7 +79,8 @@ int main(int argc, char** argv)
 		    "(default: -1 = numRings-1 = all planes; 0 = direct planes only).",
 		    false, io::TypeOfArgument::INT, -1, sinoGroup);
 
-		plugin::addOptionsFromPlugins(registry, plugin::InputFormatsChoice::ALL);
+		plugin::addOptionsFromPlugins(registry,
+		                              plugin::InputFormatsChoice::ALL);
 
 		io::ArgumentReader config{
 		    registry,
@@ -121,8 +122,8 @@ int main(int argc, char** argv)
 
 		// ---- Sinogram parameters ----
 		const size_t resolvedMaxRingDiff =
-		    (maxRingDiffArg < 0) ? scanner->numRings - 1
-		                         : static_cast<size_t>(maxRingDiffArg);
+		    (maxRingDiffArg < 0) ? scanner->numRings - 1 :
+		                           static_cast<size_t>(maxRingDiffArg);
 		const SinogramParams params = SinogramParams::fromScanner(
 		    *scanner, static_cast<size_t>(numPhiArg),
 		    static_cast<size_t>(numRArg), static_cast<size_t>(spanArg),
@@ -133,8 +134,8 @@ int main(int argc, char** argv)
 		          << "  numZ=" << params.numZ << "  span=" << params.span
 		          << "  maxRingDiff=" << params.maxRingDiff << "\n"
 		          << "  Size: "
-		          << params.numTOF * params.numZ * params.numPhi * params.numR
-		                 * sizeof(float) / 1024
+		          << params.numTOF * params.numZ * params.numPhi * params.numR *
+		                 sizeof(float) / 1024
 		          << " KB\n";
 
 		// ---- Load list-mode data ----
@@ -147,9 +148,8 @@ int main(int argc, char** argv)
 		           "Input does not appear to be list-mode data.");
 
 		const size_t numEvents = lm->count();
-		ASSERT_MSG(numEvents > 0,
-		           "No events loaded.  Check the input file and "
-		           "time_start / time_stop arguments.");
+		ASSERT_MSG(numEvents > 0, "No events loaded.  Check the input file and "
+		                          "time_start / time_stop arguments.");
 		std::cout << "Events loaded: " << numEvents << std::endl;
 
 		// ---- Allocate and bin ----

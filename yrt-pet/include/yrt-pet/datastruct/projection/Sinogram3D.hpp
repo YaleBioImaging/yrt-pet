@@ -47,24 +47,29 @@ struct SinogramParams
 	float rStep;        // 2R / numR   (mm)
 	float rMin;         // −R          (mm)
 
+	SinogramParams() = default;
+
+	// Construct from a .sino file: derives the .sinoparams path and reads
+	// all params from it.  Equivalent to fromFile() but as a constructor.
+	SinogramParams(const Scanner& scanner, const std::string& filename);
+
 	// Compute derived fields and assert inputs are coherent with scanner.
 	void validate(const Scanner& scanner);
 
 	static SinogramParams fromScanner(const Scanner& scanner, size_t numPhi,
 	                                  size_t numR, size_t span,
-	                                  size_t maxRingDiff,
-	                                  size_t numTOF = 1);
+	                                  size_t maxRingDiff, size_t numTOF = 1);
 
 	// Write all user-specified fields to a .sinoparams JSON file.
 	void writeToFile(const std::string& fname) const;
 	// Read all user-specified fields from a .sinoparams JSON file and
 	// validate against scanner.
-	void readFromFile(const std::string& fname, const Scanner& scanner);
+	void readFromFile(const Scanner& scanner, const std::string& fname);
 
 	// Convenience: derive the .sinoparams path from a .sino filename and
 	// call readFromFile.
-	static SinogramParams fromFile(const std::string& filename,
-	                               const Scanner& scanner);
+	static SinogramParams fromFile(const Scanner& scanner,
+	                               const std::string& filename);
 };
 
 // Abstract base for 3D sinograms in physical (phi, r, segment) coordinates.

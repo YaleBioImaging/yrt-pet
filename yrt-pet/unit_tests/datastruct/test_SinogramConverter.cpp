@@ -51,8 +51,7 @@ TEST_CASE("sino-converter-fromHistogram3D", "[sinogram3d][converter]")
 	for (bin_t b = 0; b < h3d->count(); b++)
 		h3d->setProjectionValue(b, 1.0f);
 
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
 	auto sino = sino::fromHistogram3D(*h3d, params);
 
 	REQUIRE(sino != nullptr);
@@ -70,8 +69,7 @@ TEST_CASE("sino-converter-toHistogram3D", "[sinogram3d][converter]")
 {
 	auto scanner = makeTestScanner();
 
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
 	Sinogram3DOwned sino(*scanner, params);
 	sino.allocate();
 	sino.clearProjections(0.0f);
@@ -97,7 +95,6 @@ TEST_CASE("sino-converter-fillFromListMode", "[sinogram3d][converter]")
 {
 	auto scanner = makeTestScanner();
 	const size_t N = scanner->detsPerRing;    // 24
-	const size_t nRings = scanner->numRings;  // 8
 
 	// Build synthetic events: detector pairs from the same ring,
 	// opposite sides (guaranteed to be in-plane and far enough apart).
@@ -120,8 +117,7 @@ TEST_CASE("sino-converter-fillFromListMode", "[sinogram3d][converter]")
 		}
 	}
 
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
 	Sinogram3DOwned sino(*scanner, params);
 	sino.allocate();
 
@@ -165,8 +161,7 @@ TEST_CASE("sino-converter-fillFromListMode-counts-conserved",
 		lm.setTimestampOfEvent(i, static_cast<timestamp_t>(i));
 	}
 
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 1, 0);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 12, 20, 1, 0);
 	Sinogram3DOwned sino(*scanner, params);
 	sino.allocate();
 	sino::fillFromListMode(sino, lm, 2);
@@ -194,8 +189,7 @@ TEST_CASE("sino-converter-fromHistogram3D-span1-identity",
 	for (bin_t b = 0; b < h3d->count(); b += 100)
 		h3d->setProjectionValue(b, 1.0f);
 
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 24, 40, 1, scanner->numRings - 1);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 24, 40, 1, scanner->numRings - 1);
 	auto sino = sino::fromHistogram3D(*h3d, params);
 
 	const double h3dTotal = sumProjections(*h3d);

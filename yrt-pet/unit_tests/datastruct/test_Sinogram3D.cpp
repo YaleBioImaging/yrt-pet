@@ -37,8 +37,7 @@ TEST_CASE("sinogram3d-params", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/5);
 	// span=2: segments 0,±1,±2 (|s|·span ≤ maxRingDiff=5 → segSide=3)
-	const SinogramParams p =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
+	const SinogramParams p = SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
 
 	SECTION("derived-phiStep")
 	{
@@ -76,8 +75,7 @@ TEST_CASE("sinogram3d-params", "[sinogram3d]")
 TEST_CASE("sinogram3d-segment-structure", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/5);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
 	Sinogram3DOwned sino(*scanner, params);
 
 	SECTION("getZFromSegmentPlane-roundtrip")
@@ -120,8 +118,7 @@ TEST_CASE("sinogram3d-segment-structure", "[sinogram3d]")
 TEST_CASE("sinogram3d-binId-roundtrip", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/3);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
 	Sinogram3DOwned sino(*scanner, params);
 
 	// Every flat bin decomposes into (tof, z, phi, r) and back.
@@ -137,8 +134,7 @@ TEST_CASE("sinogram3d-binId-roundtrip", "[sinogram3d]")
 TEST_CASE("sinogram3d-physical-coords", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/5);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 12, 20, 2, 5);
 	Sinogram3DOwned sino(*scanner, params);
 	const float R = scanner->scannerRadius;
 
@@ -177,8 +173,7 @@ TEST_CASE("sinogram3d-physical-coords", "[sinogram3d]")
 TEST_CASE("sinogram3d-det-pair-binning", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/3);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
 	Sinogram3DOwned sino(*scanner, params);
 	const size_t N = scanner->detsPerRing;
 
@@ -209,8 +204,7 @@ TEST_CASE("sinogram3d-det-pair-binning", "[sinogram3d]")
 TEST_CASE("sinogram3d-projection-values", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/3);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
 	Sinogram3DOwned sino(*scanner, params);
 	sino.allocate();
 
@@ -236,8 +230,7 @@ TEST_CASE("sinogram3d-projection-values", "[sinogram3d]")
 TEST_CASE("sinogram3d-file-io", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/3);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
 	Sinogram3DOwned sinoOut(*scanner, params);
 	sinoOut.allocate();
 	sinoOut.clearProjections(0.0f);
@@ -262,8 +255,7 @@ TEST_CASE("sinogram3d-file-io", "[sinogram3d]")
 TEST_CASE("sinogram3d-bin-iterator", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/3);
-	const SinogramParams params =
-	    SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
+	const SinogramParams params = SinogramParams::fromScanner(*scanner, 8, 16, 1, 3);
 	Sinogram3DOwned sino(*scanner, params);
 
 	constexpr int numSubsets = 4;

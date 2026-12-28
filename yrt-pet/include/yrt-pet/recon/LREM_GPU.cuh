@@ -143,6 +143,9 @@ private:
 	DeviceArray<float> m_cWUpdateDevice;
 	DeviceArray<float> m_cHUpdateDevice;
 
+	// Duration of every dynamic frame (in seconds), for the H-update kernels
+	DeviceArray<float> m_frameDurationsDevice;
+
 	bool m_useSingleTraversalHUpdate = true;
 
 	// Stored H projections
@@ -173,7 +176,8 @@ private:
 
 // YD: Single-traversal H-update. For each event: one forward-only traversal
 //  that keeps the per-rank projections c_r = sum_j a_j W'[r][j], the forward
-//  value sum_r H[r][t] c_r, the EM ratio rho, then H_num[r][t] += rho * c_r,
+//  value sum_r H[r][t] c_r, the EM ratio rho (whose denominator includes the
+//  duration of frame t, as in the W-update), then H_num[r][t] += rho * c_r,
 //  reduced over the lanes of a warp that share the same frame before the
 //  (double) atomic add. Equivalent to the forward + backward traversal with
 //  ProjectorUpdaterDeviceLR in H-update mode (see
@@ -181,7 +185,7 @@ private:
 __global__ void computeHNumeratorLR_kernel(
     RawImage forwImage, const float* pd_HBasis, double* pd_HNumerator,
     int rank, int numDynamicFrames, float globalScaleFactor,
-    float measurementUniformValue,
+    float measurementUniformValue, const float* pd_frameDurations,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
     const TimeOfFlightHelper* pd_tofHelper, RawScannerParams scannerParams,
@@ -206,12 +210,13 @@ __global__ void storeHProjectionsLR_kernel(
 
 // YD: H numerator accumulation from the stored H projections of the slots
 //  [firstSlot, firstSlot + numSlots[, without projector:
-//  q = (sum_r H[r][t] d_r + additive) * precorrection,
+//  q = (sum_r H[r][t] d_r + additive) * frameDuration[t] * precorrection,
 //  H_num[r][t] += (measurement / q) * d_r
 __global__ void sweepStoredHProjectionsLR_kernel(
     const float* pd_HBasis, double* pd_HNumerator, int rank,
-    int numDynamicFrames, float measurementUniformValue, float denomThreshold,
-    size_t capacity, size_t firstSlot, size_t numSlots,
+    int numDynamicFrames, float measurementUniformValue,
+    const float* pd_frameDurations, float denomThreshold, size_t capacity,
+    size_t firstSlot, size_t numSlots,
     const float* pd_storedProjections, const float* pd_storedAdditive,
     const frame_t* pd_storedFrames, const float* pd_storedMeasurements,
     const float* pd_storedPrecorrections);

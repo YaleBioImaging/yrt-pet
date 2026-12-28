@@ -88,6 +88,16 @@ void LREM_GPU::prepareBuffersForRecon()
 	m_cHUpdate.resize(rank, 0.f);
 	m_hPhasePsfApplied = false;
 
+	// Frame durations used by the H-update kernels
+	ASSERT_MSG(m_frameDurations.size() == dims[1],
+	           "The number of frames in HBasis does not match the number of "
+	           "dynamic frames in the input data");
+	m_frameDurationsDevice.allocate(m_frameDurations.size(),
+	                                {getMainStream(), true});
+	m_frameDurationsDevice.copyFromHost(m_frameDurations.data(),
+	                                    m_frameDurations.size(),
+	                                    {getMainStream(), true});
+
 	if (dualUpdate)
 	{
 		generateWUpdateSensScaling();
@@ -540,7 +550,8 @@ void LREM_GPU::computeHNumeratorForLoadedBatch(size_t p_batchSize,
 		                             *launchConfig.stream>>>(
 		    inputImageForForwardProj, pd_HBasis, pd_HNumerator, rank,
 		    numDynamicFrames, globalScaleFactor, measurementUniformValue,
-		    pd_projPropManager, pd_projectionProperties, pd_tofHelper,
+		    m_frameDurationsDevice.getDevicePointer(), pd_projPropManager,
+		    pd_projectionProperties, pd_tofHelper,
 		    scannerParams, numRays, denomThreshold, batchSize);
 	}
 	else
@@ -549,7 +560,8 @@ void LREM_GPU::computeHNumeratorForLoadedBatch(size_t p_batchSize,
 		                             launchParams.blockSize>>>(
 		    inputImageForForwardProj, pd_HBasis, pd_HNumerator, rank,
 		    numDynamicFrames, globalScaleFactor, measurementUniformValue,
-		    pd_projPropManager, pd_projectionProperties, pd_tofHelper,
+		    m_frameDurationsDevice.getDevicePointer(), pd_projPropManager,
+		    pd_projectionProperties, pd_tofHelper,
 		    scannerParams, numRays, denomThreshold, batchSize);
 	}
 
@@ -1149,7 +1161,8 @@ void LREM_GPU::sweepStoredHProjectionsForChunk(const HPhaseChunk& pr_chunk,
 		                                   launchParams.blockSize, 0,
 		                                   *mainStream>>>(
 		    pd_HBasis, pd_HNumerator, rank, numDynamicFrames,
-		    measurementUniformValue, denomThreshold,
+		    measurementUniformValue,
+		    m_frameDurationsDevice.getDevicePointer(), denomThreshold,
 		    m_storedHProjectionsCapacity, firstSlot, numSlots,
 		    m_storedHProjectionsDevice.getDevicePointer(),
 		    m_storedAdditiveDevice.getDevicePointer(),
@@ -1162,7 +1175,8 @@ void LREM_GPU::sweepStoredHProjectionsForChunk(const HPhaseChunk& pr_chunk,
 		sweepStoredHProjectionsLR_kernel<<<launchParams.gridSize,
 		                                   launchParams.blockSize>>>(
 		    pd_HBasis, pd_HNumerator, rank, numDynamicFrames,
-		    measurementUniformValue, denomThreshold,
+		    measurementUniformValue,
+		    m_frameDurationsDevice.getDevicePointer(), denomThreshold,
 		    m_storedHProjectionsCapacity, firstSlot, numSlots,
 		    m_storedHProjectionsDevice.getDevicePointer(),
 		    m_storedAdditiveDevice.getDevicePointer(),
@@ -1533,7 +1547,7 @@ __device__ __forceinline__ void accumulateHNumeratorWarp(
 __global__ void computeHNumeratorLR_kernel(
     RawImage forwImage, const float* pd_HBasis, double* pd_HNumerator,
     int rank, int numDynamicFrames, float globalScaleFactor,
-    float measurementUniformValue,
+    float measurementUniformValue, const float* pd_frameDurations,
     const ProjectionPropertyManager* pd_projPropManager,
     const PropertyUnit* pd_projectionProperties,
     const TimeOfFlightHelper* pd_tofHelper, RawScannerParams scannerParams,
@@ -1644,6 +1658,9 @@ __global__ void computeHNumeratorLR_kernel(
 				    pd_projectionProperties, eventId,
 				    ProjectionPropertyType::SCATTER_ESTIMATE);
 			}
+
+			// Multiply by the frame duration
+			update *= pd_frameDurations[eventFrame];
 
 			if (hasAttenuationPrecorrectionFactor)
 			{
@@ -1827,8 +1844,9 @@ __global__ void storeHProjectionsLR_kernel(
 
 __global__ void sweepStoredHProjectionsLR_kernel(
     const float* pd_HBasis, double* pd_HNumerator, int rank,
-    int numDynamicFrames, float measurementUniformValue, float denomThreshold,
-    size_t capacity, size_t firstSlot, size_t numSlots,
+    int numDynamicFrames, float measurementUniformValue,
+    const float* pd_frameDurations, float denomThreshold, size_t capacity,
+    size_t firstSlot, size_t numSlots,
     const float* pd_storedProjections, const float* pd_storedAdditive,
     const frame_t* pd_storedFrames, const float* pd_storedMeasurements,
     const float* pd_storedPrecorrections)
@@ -1850,7 +1868,8 @@ __global__ void sweepStoredHProjectionsLR_kernel(
 		const frame_t storedFrame = pd_storedFrames[slot];
 		if (storedFrame >= 0)
 		{
-			// Forward value q = (sum_r H[r][t] d_r + additive) * precorrection
+			// Forward value q = (sum_r H[r][t] d_r + additive) *
+			//  frameDuration[t] * precorrection
 			const float* H_ptr = pd_HBasis + storedFrame;
 			float forward = 0.0f;
 #pragma unroll
@@ -1870,6 +1889,7 @@ __global__ void sweepStoredHProjectionsLR_kernel(
 				}
 			}
 			forward += pd_storedAdditive[slot];
+			forward *= pd_frameDurations[storedFrame];
 			if (pd_storedPrecorrections != nullptr)
 			{
 				forward *= pd_storedPrecorrections[slot];

@@ -862,3 +862,31 @@ def test_uhr2d_shepp_logan_lrem_alternating_stored_h_many_frames(
     else:
         # Every frame (about 6000 events) is larger than the store
         assert num_partial_frames == d_frames["dataset"].getNumDynamicFrames()
+
+
+# %% Frames of different durations (GPU)
+
+
+def test_uhr2d_shepp_logan_lrem_updateh_uneven_frame_durations(
+        osem_lr_H_data, stored_h_sens_img):
+    """
+    The single-traversal and stored H-updates must include the frame
+    durations, as the projector updater path does
+    """
+    d = osem_lr_H_data
+    dataset = yrt.ListModeLUTOwned(
+        d["scanner"], os.path.join(fold_uhr2d, "shepp_logan_dyn.lmDat"))
+    frame_timestamps = np.array([0, 500, 1000, 2000, 4000, 9000],
+                                dtype=np.uint32)
+    dataset.addDynamicFraming(yrt.DynamicFraming(frame_timestamps))
+    num_frames = dataset.getNumDynamicFrames()
+    assert num_frames == len(frame_timestamps) - 1
+    H_np = np.ascontiguousarray(d["Hinit_np"][:, :num_frames])
+    assert H_np.shape[1] == num_frames
+
+    # Updater path against single-traversal path
+    _compare_h_update_paths(d["scanner"], d["img_params"], dataset,
+                            d["Winit"], H_np, 3, 2)
+    # Single-traversal path against stored H projections
+    _compare_stored_h(d, "uneven_frames", dataset, H_np, stored_h_sens_img,
+                      3, 2, -1)

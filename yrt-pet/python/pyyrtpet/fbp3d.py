@@ -480,7 +480,11 @@ def fbp3d(sino, scanner, image_size=None, fov=None, window='hann',
     pixel_size = fov / image_size
     r_step     = (float(sino.getR(1) - sino.getR(0))
                   if num_r > 1 else fov / num_r)
-    ring_pitch = float(scanner.axialFOV) / num_rings
+    dets_per_ring = int(scanner.detsPerRing)
+    z_rings = np.array([scanner.getDetectorPos(r * dets_per_ring).z
+                        for r in range(num_rings)], dtype=np.float32)
+    ring_pitch = (float(z_rings[-1] - z_rings[0]) / (num_rings - 1)
+                  if num_rings > 1 else float(scanner.axialFOV))
     scanner_r  = float(scanner.scannerRadius)
 
     # Scanner acceptance angle ψ: inclination of the most oblique segment
@@ -726,14 +730,17 @@ def main(argv=None):
         image_size = volume.shape[1]
         fov        = args.fov or 2.0 * float(scanner.scannerRadius)
         pixel_size = fov / image_size
-        ring_pitch = float(scanner.axialFOV) / num_rings
+        dets_per_ring = int(scanner.detsPerRing)
+        z_rings = np.array([scanner.getDetectorPos(r * dets_per_ring).z
+                            for r in range(num_rings)], dtype=np.float64)
+        ring_pitch = (float(z_rings[-1] - z_rings[0]) / (num_rings - 1)
+                      if num_rings > 1 else float(scanner.axialFOV))
         # volume is [z, y, x] → NIfTI expects [x, y, z]
         vol_xyz = volume.transpose(2, 1, 0)
         affine = np.diag([pixel_size, pixel_size, ring_pitch,
                           1.0]).astype(np.float64)
-        affine[:3, 3] = -(np.array([image_size, image_size, num_rings],
-                                   dtype=np.float64) - 1) / 2.0 * \
-                         np.array([pixel_size, pixel_size, ring_pitch])
+        affine[:2, 3] = -(np.float64(image_size - 1)) / 2.0 * pixel_size
+        affine[2, 3] = float(z_rings[0])
         nib.save(nib.Nifti1Image(vol_xyz, affine), out)
     elif out.endswith('.npy'):
         np.save(out, volume)

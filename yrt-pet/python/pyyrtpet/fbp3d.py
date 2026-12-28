@@ -168,8 +168,10 @@ def colsher_filter_2d(sino_seg_phi, r_step, z_step, beta, psi,
             sin2_b)
 
     sqrt_q = np.sqrt(np.maximum(q, 0.0))
-    # Clamp ratio to [0, 1] so arcsin is always valid
-    ratio = np.where(sqrt_q > 0, sin_psi / sqrt_q, 0.0)
+    # Clamp ratio to [0, 1] so arcsin is always valid.  Use np.divide with
+    # out/where to avoid divide-by-zero warnings at sqrt_q == 0 elements.
+    ratio = np.divide(sin_psi, sqrt_q,
+                      out=np.zeros_like(sqrt_q), where=sqrt_q > 0)
     ratio = np.minimum(ratio, 1.0)
 
     # Region I  (q > sin²ψ): ψ ρ / arcsin(sin ψ / √q)
@@ -234,7 +236,7 @@ def backproject_2d(sino_filt, phi_arr, r_arr, image_size, pixel_size):
 
     for i in range(num_phi):
         phi   = phi_arr[i]
-        r_proj = xx * np.cos(phi) + yy * np.sin(phi)
+        r_proj = -xx * np.sin(phi) + yy * np.cos(phi)
         r_idx  = (r_proj - r_min) / r_step
         r_lo   = np.floor(r_idx).astype(np.int32)
         r_frac = (r_idx - r_lo).astype(np.float32)
@@ -606,7 +608,8 @@ def _build_parser():
     p.add_argument('-i', '--input', required=True,
                    metavar='FILE', help='Input .sino file')
     p.add_argument('-o', '--output', required=True,
-                   metavar='FILE', help='Output image file (.rawd or .npy)')
+                   metavar='FILE',
+                   help='Output image file (.nii, .nii.gz, .npy, or .rawd)')
     p.add_argument('--image_size', type=int, default=None, metavar='N',
                    help='Transaxial image size in pixels '
                         '(default: numR from sinogram)')
@@ -716,18 +719,34 @@ def main(argv=None):
                    use_gpu=args.use_gpu,
                    verbose=args.verbose)
 
-    if args.output.endswith('.npy'):
-        np.save(args.output, volume)
+    out = args.output
+    if out.endswith('.nii') or out.endswith('.nii.gz'):
+        import nibabel as nib
+        num_rings  = volume.shape[0]
+        image_size = volume.shape[1]
+        fov        = args.fov or 2.0 * float(scanner.scannerRadius)
+        pixel_size = fov / image_size
+        ring_pitch = float(scanner.axialFOV) / num_rings
+        # volume is [z, y, x] → NIfTI expects [x, y, z]
+        vol_xyz = volume.transpose(2, 1, 0)
+        affine = np.diag([pixel_size, pixel_size, ring_pitch,
+                          1.0]).astype(np.float64)
+        affine[:3, 3] = -(np.array([image_size, image_size, num_rings],
+                                   dtype=np.float64) - 1) / 2.0 * \
+                         np.array([pixel_size, pixel_size, ring_pitch])
+        nib.save(nib.Nifti1Image(vol_xyz, affine), out)
+    elif out.endswith('.npy'):
+        np.save(out, volume)
     else:
         import struct
         RAWD_MAGIC = 732174000
-        with open(args.output, 'wb') as f:
+        with open(out, 'wb') as f:
             f.write(struct.pack('<ii', RAWD_MAGIC, volume.ndim))
             f.write(np.array(volume.shape, dtype=np.uint64).tobytes())
             f.write(volume.astype(np.float32).tobytes())
 
     if args.verbose:
-        print(f'Wrote {args.output}  shape={volume.shape}')
+        print(f'Wrote {out}  shape={volume.shape}')
 
 
 if __name__ == '__main__':

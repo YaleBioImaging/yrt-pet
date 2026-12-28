@@ -9,12 +9,16 @@
 #include "yrt-pet/geometry/Constants.hpp"
 #include "yrt-pet/utils/Assert.hpp"
 
+#include "nlohmann/json.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <variant>
+
+using json = nlohmann::json;
 
 #if BUILD_PYBIND11
 #include <pybind11/numpy.h>
@@ -43,6 +47,9 @@ void py_setup_sinogram3d(pybind11::module& m)
 	                py::arg("scanner"), py::arg("numPhi"), py::arg("numR"),
 	                py::arg("span"), py::arg("maxRingDiff"),
 	                py::arg("numTOF") = 1)
+	    .def("writeToFile", &SinogramParams::writeToFile, py::arg("fname"))
+	    .def("readFromFile", &SinogramParams::readFromFile, py::arg("fname"),
+	         py::arg("scanner"))
 	    .def_static("fromFile", &SinogramParams::fromFile, py::arg("filename"),
 	                py::arg("scanner"));
 
@@ -185,53 +192,50 @@ SinogramParams SinogramParams::fromScanner(const Scanner& scanner,
 	return p;
 }
 
+void SinogramParams::writeToFile(const std::string& fname) const
+{
+	std::ofstream f(fname);
+	if (!f.is_open())
+	{
+		throw std::filesystem::filesystem_error(
+		    "Cannot open sinogram parameter file for writing: " + fname,
+		    std::make_error_code(std::errc::io_error));
+	}
+	f << "{\n"
+	  << "  \"numPhi\": " << numPhi << ",\n"
+	  << "  \"numR\": " << numR << ",\n"
+	  << "  \"numTOF\": " << numTOF << ",\n"
+	  << "  \"span\": " << span << ",\n"
+	  << "  \"maxRingDiff\": " << maxRingDiff << "\n"
+	  << "}\n";
+}
+
+void SinogramParams::readFromFile(const std::string& fname,
+                                  const Scanner& scanner)
+{
+	std::ifstream f(fname);
+	if (!f.is_open())
+	{
+		throw std::filesystem::filesystem_error(
+		    "Cannot open sinogram parameter file: " + fname,
+		    std::make_error_code(std::errc::no_such_file_or_directory));
+	}
+	const json sp = json::parse(f);
+	numPhi      = sp.at("numPhi").get<size_t>();
+	numR        = sp.at("numR").get<size_t>();
+	numTOF      = sp.at("numTOF").get<size_t>();
+	span        = sp.at("span").get<size_t>();
+	maxRingDiff = sp.at("maxRingDiff").get<size_t>();
+	validate(scanner);
+}
+
 SinogramParams SinogramParams::fromFile(const std::string& filename,
                                         const Scanner& scanner)
 {
-	std::ifstream file(filename, std::ios::binary);
-	if (!file.is_open())
-	{
-		throw std::filesystem::filesystem_error(
-		    "Cannot open sinogram file: " + filename,
-		    std::make_error_code(std::errc::no_such_file_or_directory));
-	}
-
-	int magic = 0;
-	int ndims = 0;
-	file.read(reinterpret_cast<char*>(&magic), sizeof(int));
-	if (magic != Sinogram3D::SINOGRAM_MAGIC)
-	{
-		throw std::runtime_error("File \"" + filename +
-		                         "\" is not a Sinogram3D file "
-		                         "(wrong magic number)");
-	}
-	file.read(reinterpret_cast<char*>(&ndims), sizeof(int));
-	if (ndims != 4)
-	{
-		throw std::runtime_error("File \"" + filename +
-		                         "\" has wrong number of dimensions");
-	}
-
-	size_t dims[4];
-	file.read(reinterpret_cast<char*>(dims), 4 * sizeof(size_t));
-
+	const auto spPath =
+	    std::filesystem::path(filename).replace_extension(".sinoparams");
 	SinogramParams p;
-	p.numTOF = dims[0];
-	// dims[1] = numZ (derived; we reconstruct it via validate)
-	p.numPhi = dims[2];
-	p.numR = dims[3];
-	file.read(reinterpret_cast<char*>(&p.span), sizeof(size_t));
-	file.read(reinterpret_cast<char*>(&p.maxRingDiff), sizeof(size_t));
-
-	p.validate(scanner);
-
-	if (p.numZ != dims[1])
-	{
-		throw std::runtime_error(
-		    "File \"" + filename +
-		    "\": stored numZ does not match value computed from "
-		    "span/maxRingDiff and scanner.numRings");
-	}
+	p.readFromFile(spPath.string(), scanner);
 	return p;
 }
 
@@ -576,26 +580,10 @@ void Sinogram3D::writeToFile(const std::string& filename) const
 {
 	ASSERT_MSG(isMemoryValid(), "Sinogram3D: cannot write unallocated data");
 
-	std::ofstream file(filename, std::ios::binary | std::ios::out);
-	if (!file.is_open())
-	{
-		throw std::filesystem::filesystem_error(
-		    "Cannot open file for writing: " + filename,
-		    std::make_error_code(std::errc::io_error));
-	}
-
-	const int magic = SINOGRAM_MAGIC;
-	const int ndims = 4;
-	const size_t dims[4] = {numTOF, numZ, numPhi, numR};
-
-	file.write(reinterpret_cast<const char*>(&magic), sizeof(int));
-	file.write(reinterpret_cast<const char*>(&ndims), sizeof(int));
-	file.write(reinterpret_cast<const char*>(dims), 4 * sizeof(size_t));
-	file.write(reinterpret_cast<const char*>(&m_params.span), sizeof(size_t));
-	file.write(reinterpret_cast<const char*>(&m_params.maxRingDiff),
-	           sizeof(size_t));
-	file.write(reinterpret_cast<const char*>(mp_data->getRawPointer()),
-	           sinoSize * sizeof(float));
+	mp_data->writeToFile(filename);
+	const auto spPath =
+	    std::filesystem::path(filename).replace_extension(".sinoparams");
+	m_params.writeToFile(spPath.string());
 }
 
 // ---------------------------------------------------------------------------
@@ -625,66 +613,9 @@ void Sinogram3DOwned::allocate()
 
 void Sinogram3DOwned::readFromFile(const std::string& filename)
 {
-	std::ifstream file(filename, std::ios::binary);
-	if (!file.is_open())
-	{
-		throw std::filesystem::filesystem_error(
-		    "Cannot open sinogram file: " + filename,
-		    std::make_error_code(std::errc::no_such_file_or_directory));
-	}
-
-	// Read and verify header
-	int magic = 0;
-	int ndims = 0;
-	file.read(reinterpret_cast<char*>(&magic), sizeof(int));
-	if (magic != SINOGRAM_MAGIC)
-	{
-		throw std::runtime_error("File \"" + filename +
-		                         "\" is not a Sinogram3D file");
-	}
-	file.read(reinterpret_cast<char*>(&ndims), sizeof(int));
-	if (ndims != 4)
-	{
-		throw std::runtime_error("File \"" + filename +
-		                         "\": wrong number of dimensions");
-	}
-
-	size_t dims[4];
-	file.read(reinterpret_cast<char*>(dims), 4 * sizeof(size_t));
-
-	size_t fileSpan = 0;
-	size_t fileMRD = 0;
-	file.read(reinterpret_cast<char*>(&fileSpan), sizeof(size_t));
-	file.read(reinterpret_cast<char*>(&fileMRD), sizeof(size_t));
-
-	if (dims[0] != numTOF || dims[1] != numZ || dims[2] != numPhi ||
-	    dims[3] != numR || fileSpan != m_params.span ||
-	    fileMRD != m_params.maxRingDiff)
-	{
-		throw std::runtime_error(
-		    "File \"" + filename +
-		    "\": stored dimensions or sinogram params do not match "
-		    "the SinogramParams used to open this file");
-	}
-
-	// Verify file size
-	file.seekg(0, std::ios::end);
-	const size_t fileSize = file.tellg();
-	constexpr size_t headerSize =
-	    sizeof(int) + sizeof(int) + 4 * sizeof(size_t) + 2 * sizeof(size_t);
-	const size_t expectedSize = headerSize + sinoSize * sizeof(float);
-	if (fileSize != expectedSize)
-	{
-		throw std::runtime_error("File \"" + filename +
-		                         "\": wrong file size (expected " +
-		                         std::to_string(expectedSize) + ", got " +
-		                         std::to_string(fileSize) + ")");
-	}
-	file.seekg(static_cast<std::streamoff>(headerSize), std::ios::beg);
-
-	allocate();
-	file.read(reinterpret_cast<char*>(mp_data->getRawPointer()),
-	          static_cast<std::streamsize>(sinoSize * sizeof(float)));
+	// Delegate to Array4D — checks magic, ndims, dims, file size, reads data.
+	static_cast<Array4DOwned<float>*>(mp_data.get())
+	    ->readFromFile(filename, {numTOF, numZ, numPhi, numR});
 }
 
 std::unique_ptr<ProjectionData>

@@ -55,7 +55,14 @@ struct SinogramParams
 	                                  size_t maxRingDiff,
 	                                  size_t numTOF = 1);
 
-	// Read SinogramParams from the header of a Sinogram3D binary file.
+	// Write all user-specified fields to a .sinoparams JSON file.
+	void writeToFile(const std::string& fname) const;
+	// Read all user-specified fields from a .sinoparams JSON file and
+	// validate against scanner.
+	void readFromFile(const std::string& fname, const Scanner& scanner);
+
+	// Convenience: derive the .sinoparams path from a .sino filename and
+	// call readFromFile.
 	static SinogramParams fromFile(const std::string& filename,
 	                               const Scanner& scanner);
 };
@@ -67,9 +74,6 @@ class Sinogram3D : public Histogram
 {
 public:
 	static constexpr bool IsListMode() { return false; }
-	// Distinct magic number — different from the plain Array MAGIC_NUMBER so
-	// that the file reader can detect the extra sinogram-params fields.
-	static constexpr int SINOGRAM_MAGIC = 732174001;
 
 	Array4DBase<float>& getData() { return *mp_data; }
 	const Array4DBase<float>& getData() const { return *mp_data; }

@@ -213,7 +213,7 @@ public:
 		if (magic != MAGIC_NUMBER)
 		{
 			throw std::runtime_error("The file given \"" + fname +
-			                         "\" does not have a proper MAGIC_NUMBER");
+			                         "\" does not have the expected magic number");
 		}
 		file.read(reinterpret_cast<char*>(&num_dims), sizeof(int));
 		if (num_dims != ndim)

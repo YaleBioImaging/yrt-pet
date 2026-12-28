@@ -91,24 +91,42 @@ $$
 
 ## File format
 
-Sinogram3D files use the extension `.sino`.
-The binary layout (all little-endian on x86) is:
+Each sinogram is stored as two files that must stay together:
 
-| Bytes             | Type       | Value / Description                   |
-|-------------------|------------|---------------------------------------|
-| 4                 | `int32`    | Magic number: `732174001`             |
-| 4                 | `int32`    | Number of dimensions: `4`             |
-| 8                 | `uint64`   | `numTOF`                              |
-| 8                 | `uint64`   | `numZ`                                |
-| 8                 | `uint64`   | `numPhi`                              |
-| 8                 | `uint64`   | `numR`                                |
-| 8                 | `uint64`   | `span`                                |
-| 8                 | `uint64`   | `maxRingDiff`                         |
-| 4 × `numTOF`×`numZ`×`numPhi`×`numR` | `float32` | Projection values |
+- **`<name>.sino`** — binary array (pure storage)
+- **`<name>.sinoparams`** — JSON companion file (geometry metadata)
 
-The derived field `numZ` is stored explicitly so that readers can validate it
-against the `span` / `maxRingDiff` recomputed from the scanner.  The scanner is
-not embedded in the file; it must be supplied separately.
+#### `.sino` binary layout (all little-endian on x86)
+
+| Bytes                                | Type      | Value / Description       |
+|--------------------------------------|-----------|---------------------------|
+| 4                                    | `int32`   | Magic number: `732174000` (same as plain `Array4D`) |
+| 4                                    | `int32`   | Number of dimensions: `4` |
+| 8                                    | `uint64`  | `numTOF`                  |
+| 8                                    | `uint64`  | `numZ`                    |
+| 8                                    | `uint64`  | `numPhi`                  |
+| 8                                    | `uint64`  | `numR`                    |
+| 4 × `numTOF`×`numZ`×`numPhi`×`numR` | `float32` | Projection values         |
+
+Total header: 40 bytes.
+
+#### `.sinoparams` JSON companion file
+
+```json
+{
+  "numPhi": 400,
+  "numR": 400,
+  "numTOF": 1,
+  "span": 1,
+  "maxRingDiff": 143
+}
+```
+
+All five user-specified `SinogramParams` fields are stored here.  The binary
+array dimensions (`numTOF`, `numZ`, `numPhi`, `numR`) are also embedded in the
+`.sino` header for validation, but the `.sinoparams` file is the authoritative
+source for parameters.  The scanner JSON must still be supplied separately to
+derive ring geometry (`validate()` uses it to compute `numZ`, `phiStep`, etc.).
 
 ## C++ usage
 

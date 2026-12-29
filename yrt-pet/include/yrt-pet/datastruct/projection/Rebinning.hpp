@@ -78,7 +78,9 @@ public:
 	det_pair_t getRebinnedDetPair(det_id_t d1, det_id_t d2,
 	                              coord_t plane) const;
 
-	// Returns false if the pair is rejected (ring difference too large)
+	// Returns false if the pair is rejected (ring difference too large, or
+	// crystal pair outside the 2.5D histogram, e.g. below its minimum angle
+	// difference)
 	bool isPairAccepted(det_id_t d1, det_id_t d2) const;
 	// Plane closest to the middle of the LOR (r1 + r2 for evenly spaced rings)
 	coord_t getPlane(det_id_t d1, det_id_t d2) const;
@@ -132,6 +134,7 @@ private:
 	int m_maxRingDiff;
 	std::vector<float> m_planeZ;
 	std::vector<coord_t> m_planeOfRingPair;
+	std::vector<bool> m_crystalPairInHisto;
 };
 
 }  // namespace yrt

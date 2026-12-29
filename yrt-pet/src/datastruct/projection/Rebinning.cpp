@@ -330,6 +330,23 @@ void SSRB::setup()
 			m_planeOfRingPair[r1 * numRings + r2] = bestPlane;
 		}
 	}
+
+	// Crystal pairs present in the 2.5D histogram: those of the minimum angle
+	// difference of the 2.5D scanner. The input data can contain others
+	const Histogram3DAlias histo2D{*mp_scanner2D};
+	m_crystalPairInHisto.assign(detsPerRing * detsPerRing, false);
+	for (coord_t phi = 0; phi < histo2D.numPhi; phi++)
+	{
+		for (coord_t r = 0; r < histo2D.numR; r++)
+		{
+			det_id_t d1, d2;
+			histo2D.getDetPairFromCoords(r, phi, 0, d1, d2);
+			const size_t c1 = d1 % detsPerRing;
+			const size_t c2 = d2 % detsPerRing;
+			m_crystalPairInHisto[c1 * detsPerRing + c2] = true;
+			m_crystalPairInHisto[c2 * detsPerRing + c1] = true;
+		}
+	}
 }
 
 const Scanner& SSRB::getScanner3D() const
@@ -424,7 +441,8 @@ bool SSRB::isPairAccepted(det_id_t d1, det_id_t d2) const
 	getDetectorCoords(d1, c1, r1, doi1);
 	getDetectorCoords(d2, c2, r2, doi2);
 	const int ringDiff = std::abs(static_cast<int>(r1) - static_cast<int>(r2));
-	return ringDiff <= m_maxRingDiff;
+	return ringDiff <= m_maxRingDiff &&
+	       m_crystalPairInHisto[c1 * mr_scanner3D.detsPerRing + c2];
 }
 
 coord_t SSRB::getPlane(det_id_t d1, det_id_t d2) const

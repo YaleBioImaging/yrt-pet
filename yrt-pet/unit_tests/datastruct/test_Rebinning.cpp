@@ -619,6 +619,42 @@ TEST_CASE("rebinning-additive-all-lors", "[rebin]")
 	                                  histo2D.count(), 1e-4f));
 }
 
+TEST_CASE("rebinning-min-angle", "[rebin]")
+{
+	// Detector pairs below the minimum angle difference of the scanner are
+	// not in the 2.5D histogram: they are skipped, not an error
+	auto scanner = yrt::util::test::makeFakeScanner();
+	REQUIRE(scanner->minAngDiff > 2);
+	yrt::SSRB ssrb{*scanner, yrt::RebinParams{}};
+	const size_t n = scanner->detsPerRing;
+
+	const yrt::det_id_t d1 = 3 + n;
+	const yrt::det_id_t d2Close = 5 + 2 * n;        // 2 crystals apart
+	const yrt::det_id_t d2Far = 3 + n / 2 + 2 * n;  // opposite
+	REQUIRE_FALSE(ssrb.isPairAccepted(d1, d2Close));
+	REQUIRE(ssrb.isPairAccepted(d1, d2Far));
+
+	yrt::ListModeLUTOwned lm{*scanner};
+	lm.allocate(3);
+	lm.setDetectorIdsOfEvent(0, d1, d2Close);
+	lm.setDetectorIdsOfEvent(1, d1, d2Far);
+	lm.setDetectorIdsOfEvent(2, d2Close, d1);
+	yrt::Histogram3DOwned histo2D{ssrb.getScanner2D()};
+	histo2D.allocate();
+	histo2D.clearProjections(0.0f);
+	REQUIRE_NOTHROW(ssrb.rebinData(lm, histo2D));
+	REQUIRE(sumHistogram(histo2D) == Approx(1.0));
+
+	// Same for a sensitivity histogram holding such a pair
+	yrt::SparseHistogram sens{*scanner};
+	sens.accumulate(yrt::det_pair_t{d1, d2Close}, 1.0f);
+	sens.accumulate(yrt::det_pair_t{d1, d2Far}, 1.0f);
+	histo2D.clearProjections(0.0f);
+	REQUIRE_NOTHROW(ssrb.rebinSensitivity(histo2D, &sens));
+	REQUIRE(sumHistogram(histo2D) ==
+	        Approx(ssrb.getPathLengthFactor(d1, d2Far)));
+}
+
 TEST_CASE("rebinning-tof-ignored", "[rebin]")
 {
 	// The TOF values of a list-mode do not change the rebinning

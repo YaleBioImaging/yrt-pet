@@ -13,6 +13,7 @@
 #include "yrt-pet/operators/TimeOfFlight.hpp"
 
 #include <optional>
+#include <vector>
 
 namespace yrt
 {
@@ -36,6 +37,8 @@ public:
 	void setInvertSensitivity(bool invert);
 	void setRandomsHistogram(const Histogram* pp_randoms);
 	void setScatterHistogram(const Histogram* pp_scatter);
+	// One scatter estimate per dynamic frame of the measurements
+	void setScatterHistograms(const std::vector<const Histogram*>& scatters);
 
 	// TOF model of the reconstruction (empty: no TOF). Used to read a
 	//  scatter-space with more than one TOF bin: per event TOF value, in the
@@ -122,7 +125,8 @@ protected:
 	                         bin_t binId) const;
 	// Scatter-space with more than one TOF bin: value integrated over the
 	//  TOF position (both detector orders)
-	float getTOFIntegratedScatter(det_id_t d1, det_id_t d2) const;
+	static float getTOFIntegratedScatter(const ScatterSpace& scatterTOF,
+	                                     det_id_t d1, det_id_t d2);
 	float getTotalACFFromHistogram(const histo_bin_t& histoBin) const;
 
 	// Given measurements, a bin, and an attenuation image, compute the
@@ -137,10 +141,12 @@ protected:
 	const Histogram* mp_randoms;
 
 	// Can also be a sinogram (once the format exists)
-	const Histogram* mp_scatter;
+	// Empty: no scatter, one element: used for all the events, otherwise one
+	//  element per dynamic frame
+	std::vector<const Histogram*> m_scatters;
 	bool m_isScatterSCS;
-	// Non-null when the scatter is a scatter-space with more than one TOF bin
-	const ScatterSpace* mp_scatterTOF;
+	// True when the scatter is a scatter-space with more than one TOF bin
+	bool m_isScatterTOF;
 	// TOF model of the reconstruction (empty: no TOF)
 	std::optional<TimeOfFlightHelper> m_tofHelper;
 

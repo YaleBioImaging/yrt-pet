@@ -102,6 +102,8 @@ public:
 	ImageParams getImageParamsForSensImgGen() const;
 	void setRandomsHistogram(const Histogram* pp_randoms);
 	void setScatterHistogram(const Histogram* pp_scatter);
+	// One scatter estimate per dynamic frame
+	void setScatterHistograms(const std::vector<const Histogram*>& scatters);
 	void setAttenuationImage(const Image* pp_attenuationImage);
 	void setACFHistogram(const Histogram* pp_acf);
 	void setHardwareAttenuationImage(const Image* pp_hardwareAttenuationImage);

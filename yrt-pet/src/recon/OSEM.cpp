@@ -27,6 +27,7 @@
 #if BUILD_PYBIND11
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 namespace py = pybind11;
 using namespace pybind11::literals;
@@ -135,6 +136,8 @@ void py_setup_osem(pybind11::module& m)
 	c.def("getImageParamsForSensImgGen", &OSEM::getImageParamsForSensImgGen);
 	c.def("setRandomsHistogram", &OSEM::setRandomsHistogram, "randoms_his"_a);
 	c.def("setScatterHistogram", &OSEM::setScatterHistogram, "scatter_his"_a);
+	c.def("setScatterHistograms", &OSEM::setScatterHistograms,
+	      "scatter_his_list"_a, py::keep_alive<1, 2>());
 	c.def("setAttenuationImage", &OSEM::setAttenuationImage, "att_image"_a);
 	c.def("setACFHistogram", &OSEM::setACFHistogram, "acf_his"_a);
 	c.def("setHardwareAttenuationImage", &OSEM::setHardwareAttenuationImage,
@@ -744,6 +747,11 @@ void OSEM::setRandomsHistogram(const Histogram* pp_randoms)
 void OSEM::setScatterHistogram(const Histogram* pp_scatter)
 {
 	getCorrector().setScatterHistogram(pp_scatter);
+}
+
+void OSEM::setScatterHistograms(const std::vector<const Histogram*>& scatters)
+{
+	getCorrector().setScatterHistograms(scatters);
 }
 
 void OSEM::setAttenuationImage(const Image* pp_attenuationImage)

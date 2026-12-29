@@ -80,7 +80,7 @@ void py_setup_scatterspace(py::module& m)
 	// ScatterSpace class
 	auto c = py::class_<ScatterSpace, Histogram>(m, "ScatterSpace",
 	                                             py::buffer_protocol());
-	c.def(py::init<const Scanner&, const std::string&>(), "sanner"_a,
+	c.def(py::init<const Scanner&, const std::string&>(), "scanner"_a,
 	      "fname"_a);
 	c.def(py::init<const Scanner&, size_t, size_t, size_t>(), "scanner"_a,
 	      "num_tof_bins"_a, "num_planes"_a, "num_angles"_a);

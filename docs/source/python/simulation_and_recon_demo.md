@@ -227,7 +227,7 @@ for motion_frame_i in range(num_motion_frames):
         if dynamic_framing.getStartingTimestamp(curr_dynamic_frame) <= timestamp and \
            dynamic_framing.getStoppingTimestamp(curr_dynamic_frame) > timestamp:
            break
-        curr_dynamic_frame += 1 
+        curr_dynamic_frame += 1
 
 
     transform_t = transform.getInverse()
@@ -307,7 +307,7 @@ lm_d2 = list()
 
 for frame_i in tqdm.trange(num_motion_frames):
     lm = yrt.ListModeLUTOwned(scanner)
-    
+
     frame_forw_his = forw_his_list[frame_i]
     yrt.histogram3DToListModeLUT(frame_forw_his, lm, 0)
 

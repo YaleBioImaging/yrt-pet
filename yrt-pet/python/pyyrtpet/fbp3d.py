@@ -186,7 +186,8 @@ def colsher_filter_2d(sino_seg_phi, r_step, z_step, beta, psi,
 
     # Apodisation: 2-D radial window up to Nyquist in the radial direction
     if window in ('hann', 'hamming'):
-        rho_max = max(float(freq_r[-1]), 1e-30)
+        rho_z_nyq = 1.0 / (2.0 * z_step) if z_step > 0 else 0.0
+        rho_max = max(float(freq_r[-1]), rho_z_nyq, 1e-30)
         t = np.minimum(rho / rho_max, 1.0)
         if window == 'hann':
             win = 0.5 * (1.0 + np.cos(np.pi * t))

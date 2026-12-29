@@ -210,10 +210,7 @@ TEST_CASE("imageparams-crop", "[image]")
 	}
 }
 
-#if BUILD_CUDA
-// This test validates that the image time-averaging is consistent between the
-//  CPU and the GPU implementations
-TEST_CASE("image-timeavg", "[image]")
+TEST_CASE("imageparams-offset", "[image]")
 {
 	std::default_random_engine engine(
 	    static_cast<unsigned int>(std::time(nullptr)));
@@ -251,7 +248,6 @@ TEST_CASE("image-timeavg", "[image]")
 		CHECK(params.isSameAs(paramsTest));
 	}
 }
-#endif
 
 TEST_CASE("image-readwrite", "[image]")
 {

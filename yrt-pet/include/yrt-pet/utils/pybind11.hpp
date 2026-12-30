@@ -7,6 +7,10 @@
 
 #if BUILD_PYBIND11
 
+#include <pybind11/pybind11.h>
+
+namespace py = pybind11;
+
 #define PY_PUB_MEMBER(CLASS, NAME) .def_readwrite(#NAME, &CLASS::NAME)
 #define PY_PUB_MEMBER_CONST(CLASS, NAME)                       \
 	.def_property(                                             \

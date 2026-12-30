@@ -48,9 +48,19 @@ void py_setup_osem(pybind11::module& m)
 
 	c.def("setSensitivityImage", &OSEM::setSensitivityImage, "sens_image"_a,
 	      "subset"_a = 0);
-	c.def("setSensitivityImages",
-	      static_cast<void (OSEM::*)(const py::list& pySensImgList)>(
-	          &OSEM::setSensitivityImages));
+	c.def(
+	    "setSensitivityImages",
+	    [](OSEM& self, const py::list& pySensImgList)
+	    {
+		    std::vector<Image*> sensImages_raw;
+		    sensImages_raw.reserve(pySensImgList.size());
+		    for (size_t i = 0; i < pySensImgList.size(); i++)
+		    {
+			    sensImages_raw.push_back(pySensImgList[i].cast<Image*>());
+		    }
+		    self.setSensitivityImages(sensImages_raw);
+	    },
+	    "sens_images"_a);
 
 	c.def("reconstruct", &OSEM::reconstruct, "out_fname"_a = "");
 	c.def("getSummary", &OSEM::getSummary);

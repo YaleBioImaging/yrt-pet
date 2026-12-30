@@ -17,14 +17,4 @@ void py_setup_osem_cpu(pybind11::module& m)
 	auto c = py::class_<OSEM_CPU, OSEM>(m, "OSEM_CPU");
 }
 
-void OSEM::setSensitivityImages(const py::list& pySensImgList)
-{
-	std::vector<Image*> sensImages_raw;
-	for (size_t i = 0; i < pySensImgList.size(); i++)
-	{
-		sensImages_raw.push_back(pySensImgList[i].cast<Image*>());
-	}
-	setSensitivityImages(sensImages_raw);
-}
-
 }  // namespace yrt

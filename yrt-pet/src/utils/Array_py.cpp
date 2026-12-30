@@ -147,7 +147,58 @@ void declare_array_child(py::module& m, const std::string& dtype_name)
 		c.def("bind",
 		      static_cast<void (T::*)(const typename T::BaseClass&)>(&T::bind));
 
-		c.def("bind", &T::bindFromNumpy, "numpy_array"_a);
+		c.def(
+		    "bind",
+		    [](T& self, py::buffer npData)
+		    {
+			    py::buffer_info buffer = npData.request();
+
+			    if (buffer.ndim != T::NDim)
+			    {
+				    throw std::invalid_argument(
+				        "The buffer given has the wrong number of dimensions");
+			    }
+
+			    if (buffer.format !=
+			        py::format_descriptor<typename T::DType>::format())
+			    {
+				    throw std::invalid_argument(
+				        "The buffer given has the wrong data type");
+			    }
+
+			    auto* data = reinterpret_cast<typename T::DType*>(buffer.ptr);
+
+			    // YN: Yes, this code is ugly, but it provides convenience.
+			    if constexpr (T::NDim == 1)
+			    {
+				    self.bind(data, buffer.shape[0]);
+			    }
+			    else if constexpr (T::NDim == 2)
+			    {
+				    self.bind(data, buffer.shape[0], buffer.shape[1]);
+			    }
+			    else if constexpr (T::NDim == 3)
+			    {
+				    self.bind(data, buffer.shape[0], buffer.shape[1],
+				              buffer.shape[2]);
+			    }
+			    else if constexpr (T::NDim == 4)
+			    {
+				    self.bind(data, buffer.shape[0], buffer.shape[1],
+				              buffer.shape[2], buffer.shape[3]);
+			    }
+			    else if constexpr (T::NDim == 5)
+			    {
+				    self.bind(data, buffer.shape[0], buffer.shape[1],
+				              buffer.shape[2], buffer.shape[3],
+				              buffer.shape[4]);
+			    }
+			    else
+			    {
+				    throw std::runtime_error("Unimplemented.");
+			    }
+		    },
+		    "numpy_array"_a);
 	}
 }
 

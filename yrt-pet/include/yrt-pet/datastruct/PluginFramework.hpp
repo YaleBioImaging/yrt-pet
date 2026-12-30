@@ -17,10 +17,6 @@
 #include <unordered_map>
 #include <vector>
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-#endif
-
 namespace yrt
 {
 
@@ -49,9 +45,6 @@ using OptionsList = std::unordered_map<std::string, OptionsListPerPlugin>;
 using ProjectionDataFactory = std::function<std::unique_ptr<ProjectionData>(
     const Scanner&, const std::string&, const io::OptionsResult&)>;
 using OptionsAdder = std::function<OptionsListPerPlugin()>;
-#if BUILD_PYBIND11
-using Pybind11ModuleAdder = std::function<void(pybind11::module&)>;
-#endif
 
 #pragma GCC visibility push(hidden)
 
@@ -73,23 +66,6 @@ public:
 		m_isListModeMap[formatName] = isListMode;
 		return true;
 	}
-
-#if BUILD_PYBIND11
-	bool registerPybind11Module(const std::string& formatName,
-	                            const Pybind11ModuleAdder& moduleAdder)
-	{
-		m_pybind11ModuleAddersMap[formatName] = moduleAdder;
-		return true;
-	}
-	void addAllPybind11Modules(pybind11::module& m) const
-	{
-		for (const auto& moduleAdder : m_pybind11ModuleAddersMap)
-		{
-			auto sub = m.def_submodule(moduleAdder.first.c_str());
-			moduleAdder.second(sub);
-		}
-	}
-#endif
 
 	bool isFormatListMode(const std::string& formatName) const
 	{
@@ -154,10 +130,6 @@ public:
 private:
 	std::unordered_map<std::string, ProjectionDataFactory> m_factoriesMap;
 	std::unordered_map<std::string, OptionsAdder> m_optionsAddersMap;
-#if BUILD_PYBIND11
-	std::unordered_map<std::string, Pybind11ModuleAdder>
-	    m_pybind11ModuleAddersMap;
-#endif
 	std::unordered_map<std::string, bool> m_isListModeMap;
 	PluginRegistry() = default;
 };
@@ -180,23 +152,5 @@ private:
 	};                                                                     \
 	static className##Register global_##className##Register;               \
 	}
-
-#if BUILD_PYBIND11
-
-#define REGISTER_PROJDATA_PYBIND11(formatName, className, moduleAdderFunc)   \
-	namespace AddedPlugins                                                   \
-	{                                                                        \
-	struct className##Pybind11Register                                       \
-	{                                                                        \
-		className##Pybind11Register()                                        \
-		{                                                                    \
-			plugin::PluginRegistry::instance().registerPybind11Module(       \
-			    formatName, moduleAdderFunc);                                \
-		}                                                                    \
-	};                                                                       \
-	static className##Pybind11Register global_##className##Pybind11Register; \
-	}
-
-#endif
 
 }  // namespace yrt

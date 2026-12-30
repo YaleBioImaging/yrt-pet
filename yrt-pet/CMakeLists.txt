@@ -25,18 +25,18 @@ message(STATUS "Git root: ${YRTPET_GIT_ROOT}")
 
 if(GIT_FOUND AND EXISTS "${YRTPET_GIT_ROOT}/.git")
     execute_process(
-            COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
-            WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
-            OUTPUT_VARIABLE YRTPET_GIT_HASH
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET)
+        COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+        WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
+        OUTPUT_VARIABLE YRTPET_GIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
 
     # Check if git repo is dirty
     execute_process(
-            COMMAND ${GIT_EXECUTABLE} diff-index --quiet HEAD
-            WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
-            RESULT_VARIABLE GIT_DIRTY_RESULT
-            ERROR_QUIET)
+        COMMAND ${GIT_EXECUTABLE} diff-index --quiet HEAD
+        WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
+        RESULT_VARIABLE GIT_DIRTY_RESULT
+        ERROR_QUIET)
     if(NOT GIT_DIRTY_RESULT EQUAL 0)
         set(YRTPET_GIT_DIRTY TRUE)
     else()
@@ -63,9 +63,9 @@ message(STATUS "YRT-PET Version: ${YRTPET_VERSION_STRING}")
 
 # Generate version.h from template
 configure_file(
-        "${CMAKE_SOURCE_DIR}/include/yrt-pet/version.h.in"
-        "${CMAKE_BINARY_DIR}/include/yrt-pet/version.h"
-        @ONLY)
+    "${CMAKE_SOURCE_DIR}/include/yrt-pet/version.h.in"
+    "${CMAKE_BINARY_DIR}/include/yrt-pet/version.h"
+    @ONLY)
 # Add generated directory to include path
 list(APPEND CMAKE_INCLUDE_CURRENT_DIR "${CMAKE_BINARY_DIR}/include")
 
@@ -254,8 +254,8 @@ if (BUILD_PYBIND11)
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pyyrtpet/${TARGET}_wrapper/")
         add_custom_target(copy_py_${TARGET} ALL)
         if (EXISTS ${PYFOLD}/python/${TARGET})
-	    install(DIRECTORY "${PYFOLD}/python/${TARGET}/"
-		DESTINATION "${TARGET}_wrapper")
+            install(DIRECTORY "${PYFOLD}/python/${TARGET}/"
+                DESTINATION "${TARGET}_wrapper")
             add_custom_command(TARGET copy_py_${TARGET}
                 COMMAND
                 ${CMAKE_COMMAND} -E copy_directory
@@ -264,15 +264,15 @@ if (BUILD_PYBIND11)
         endif ()
         add_custom_target(copy_py_init_${TARGET} ALL)
         if (EXISTS ${PYFOLD}/python/__init__.py)
-	    install(FILES "${PYFOLD}/python/__init__.py"
-		DESTINATION ".")
+            install(FILES "${PYFOLD}/python/__init__.py"
+                DESTINATION ".")
             add_custom_command(TARGET copy_py_init_${TARGET}
                 COMMAND
                 ${CMAKE_COMMAND} -E copy
                 ${PYFOLD}/python/__init__.py
                 ${CMAKE_BINARY_DIR}/pyyrtpet/__init__.py)
         endif ()
-	install(TARGETS ${TARGET}
+        install(TARGETS ${TARGET}
             LIBRARY DESTINATION "${TARGET}_wrapper")
     endfunction()
 
@@ -296,7 +296,7 @@ endif ()
 
 # Add target from external header only library
 function(define_external_target_header TARGET
-    URL MD5SUM INCLUDE_PATH FLAG_DOWNLOAD)
+        URL MD5SUM INCLUDE_PATH FLAG_DOWNLOAD)
     if (${FLAG_DOWNLOAD})
         ExternalProject_Add(${TARGET}-External
             URL ${URL}

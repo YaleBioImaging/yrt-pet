@@ -460,24 +460,23 @@ bin_t Sinogram3D::getBinIdFromDetPair(det_id_t d1, det_id_t d2) const
 	const Vector3D pos1 = mr_scanner.getDetectorPos(d1);
 	const Vector3D pos2 = mr_scanner.getDetectorPos(d2);
 
-	float a1 = std::atan2(pos1.y, pos1.x);
-	float a2 = std::atan2(pos2.y, pos2.x);
-	if (a1 < 0.0f)
-		a1 += TWOPI_FLT;
-	if (a2 < 0.0f)
-		a2 += TWOPI_FLT;
+	// phi is the direction of the LOR (same convention as getDetPairApprox):
+	// P1 is the end on the side of +(cos phi, sin phi), phi in [0, pi).
+	const float dx0 = pos1.x - pos2.x;
+	const float dy0 = pos1.y - pos2.y;
+	const float len = std::sqrt(dx0 * dx0 + dy0 * dy0);
+	if (len <= 0.0f)
+		return sinoSize;  // no transaxial direction
 
-	// Canonical ordering: first angle in [0, π)
-	const bool flip = (a1 >= PI_FLT);
+	// flip: the first detector is on the negative side of the LOR direction
+	const bool flip = (dy0 < 0.0f) || (dy0 == 0.0f && dx0 < 0.0f);
+	const float ux = (flip ? -dx0 : dx0) / len;
+	const float uy = (flip ? -dy0 : dy0) / len;
+	const float phi = std::atan2(uy, ux);
+
+	// Signed radial offset: r = -x sin(phi) + y cos(phi)
 	const Vector3D& P1 = flip ? pos2 : pos1;
-	const Vector3D& P2 = flip ? pos1 : pos2;
-	const float phi = std::fmod(flip ? a2 : a1, PI_FLT);
-
-	// Signed radial offset via 2D cross product
-	const float dx = P2.x - P1.x;
-	const float dy = P2.y - P1.y;
-	const float len = std::sqrt(dx * dx + dy * dy);
-	const float rVal = (len > 0.0f) ? (P1.x * P2.y - P1.y * P2.x) / len : 0.0f;
+	const float rVal = P1.y * ux - P1.x * uy;
 
 	// Bin indices — clamp to valid range
 	const size_t iPhi =
@@ -488,9 +487,13 @@ bin_t Sinogram3D::getBinIdFromDetPair(det_id_t d1, det_id_t d2) const
 	               static_cast<int>(numR) - 1));
 
 	// Ring indices from detector IDs
-	const coord_t ring1 = static_cast<coord_t>((d1 / mr_scanner.detsPerRing) %
+	// (ordered like P1 and P2: the sign of the segment is the sign of the tilt
+	// along +phi, whatever the order of d1 and d2)
+	const det_id_t dP1 = flip ? d2 : d1;
+	const det_id_t dP2 = flip ? d1 : d2;
+	const coord_t ring1 = static_cast<coord_t>((dP1 / mr_scanner.detsPerRing) %
 	                                           mr_scanner.numRings);
-	const coord_t ring2 = static_cast<coord_t>((d2 / mr_scanner.detsPerRing) %
+	const coord_t ring2 = static_cast<coord_t>((dP2 / mr_scanner.detsPerRing) %
 	                                           mr_scanner.numRings);
 
 	const coord_t deltaRing = static_cast<coord_t>(
@@ -501,7 +504,9 @@ bin_t Sinogram3D::getBinIdFromDetPair(det_id_t d1, det_id_t d2) const
 
 	const int segIdx = static_cast<int>(deltaRing / m_params.span);
 	const bool isNeg = (ring1 > ring2);
-	const coord_t plane = std::min(ring1, ring2);
+	// Plane whose midpoint is closest to the LOR midpoint (min ring if span 1)
+	const coord_t plane =
+	    (ring1 + ring2 - static_cast<coord_t>(segIdx * m_params.span)) / 2;
 
 	const size_t iZ = getZFromSegmentPlane(isNeg ? -segIdx : segIdx, plane);
 	return getBinId(0, iZ, iPhi, iR);  // TOF bin 0

@@ -201,6 +201,58 @@ TEST_CASE("sinogram3d-det-pair-binning", "[sinogram3d]")
 	REQUIRE(validPairs > 0);
 }
 
+TEST_CASE("sinogram3d-det-pair-lor-geometry", "[sinogram3d]")
+{
+	auto scanner = makeTestScanner(/*maxRingDiff=*/3);
+	const size_t numPhi = 16;
+	const size_t numR = 32;
+	const SinogramParams params =
+	    SinogramParams::fromScanner(*scanner, numPhi, numR, 1, 3);
+	Sinogram3DOwned sino(*scanner, params);
+	const size_t N = scanner->detsPerRing;
+
+	size_t numChecked = 0;
+	for (size_t t1 = 0; t1 < N; t1++)
+	{
+		for (size_t t2 = 0; t2 < N; t2++)
+		{
+			const size_t diff = (t1 + N - t2) % N;
+			if (std::min(diff, N - diff) < N / 4)
+				continue;
+			for (size_t ring2 = 0; ring2 < 4; ring2++)
+			{
+				const det_id_t d1 = static_cast<det_id_t>(t1 + 2 * N);
+				const det_id_t d2 = static_cast<det_id_t>(t2 + ring2 * N);
+				const bin_t b = sino.getBinIdFromDetPair(d1, d2);
+				REQUIRE(b < sino.sinoSize);
+				// Same LOR, same bin, also for oblique LORs
+				REQUIRE(sino.getBinIdFromDetPair(d2, d1) == b);
+
+				size_t tof, z, phi, r;
+				sino.getCoords(b, tof, z, phi, r);
+				const float c = std::cos(sino.getPhi(phi));
+				const float s = std::sin(sino.getPhi(phi));
+				const Vector3D p1 = scanner->getDetectorPos(d1);
+				const Vector3D p2 = scanner->getDetectorPos(d2);
+				// Direction of the bin parallel to the LOR (half a bin)
+				const float dx = p1.x - p2.x;
+				const float dy = p1.y - p2.y;
+				const float len = std::sqrt(dx * dx + dy * dy);
+				REQUIRE(std::abs(c * dy - s * dx) / len <=
+				        std::sin(0.51f * params.phiStep));
+				// First ring of the pair is the end along +phi
+				coord_t z1, z2;
+				sino.getRingPair(z, z1, z2);
+				const bool d1First = dx * c + dy * s > 0.0f;
+				REQUIRE(z1 == (d1First ? 2 : ring2));
+				REQUIRE(z2 == (d1First ? ring2 : 2));
+				numChecked++;
+			}
+		}
+	}
+	REQUIRE(numChecked > 0);
+}
+
 TEST_CASE("sinogram3d-projection-values", "[sinogram3d]")
 {
 	auto scanner = makeTestScanner(/*maxRingDiff=*/3);

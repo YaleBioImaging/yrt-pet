@@ -6,6 +6,7 @@
 #include "yrt-pet/utils/RangeList.hpp"
 
 #include <sstream>
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;

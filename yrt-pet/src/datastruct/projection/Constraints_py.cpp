@@ -7,6 +7,7 @@
 
 #include "yrt-pet/datastruct/scanner/Scanner.hpp"
 
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;

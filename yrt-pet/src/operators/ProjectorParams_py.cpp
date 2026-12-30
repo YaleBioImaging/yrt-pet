@@ -4,6 +4,8 @@
  */
 
 #include "yrt-pet/operators/ProjectorParams.hpp"
+
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/stl.h>
 
 namespace py = pybind11;

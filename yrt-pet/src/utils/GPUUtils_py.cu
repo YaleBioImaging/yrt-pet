@@ -5,6 +5,7 @@
 
 #include "yrt-pet/utils/GPUUtils.cuh"
 
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;

@@ -4,6 +4,7 @@
  */
 
 #include "yrt-pet/operators/ProjectorSiddon.hpp"
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 

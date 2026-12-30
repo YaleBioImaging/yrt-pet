@@ -8,6 +8,7 @@
 #include "yrt-pet/datastruct/projection/ListModeLUT.hpp"
 #include "yrt-pet/operators/OperatorProjector.hpp"
 
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 

@@ -8,6 +8,7 @@
 #include "yrt-pet/datastruct/image/Image.hpp"
 #include "yrt-pet/datastruct/projection/LORMotion.hpp"
 
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 

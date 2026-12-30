@@ -5,6 +5,7 @@
 
 #include "yrt-pet/geometry/TubeOfResponse.hpp"
 
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 #include <sstream>
 namespace py = pybind11;

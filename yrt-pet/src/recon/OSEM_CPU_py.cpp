@@ -5,6 +5,7 @@
 
 #include "yrt-pet/recon/OSEM_CPU.hpp"
 
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;

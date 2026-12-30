@@ -4,6 +4,7 @@
  */
 
 #include "yrt-pet/datastruct/projection/ProjectionProperties.hpp"
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 
 namespace yrt

@@ -6,6 +6,7 @@
 #include "yrt-pet/geometry/Line3D.hpp"
 
 #include <pybind11/operators.h>
+#include "yrt-pet/pybind11.hpp"
 #include <pybind11/pybind11.h>
 #include <sstream>
 

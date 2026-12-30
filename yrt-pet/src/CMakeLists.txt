@@ -106,7 +106,7 @@ if (USE_CUDA)
         utils/PageLockedBuffer.cu
         utils/ReconstructionUtilsDevice.cu
         utils/ImageUtilsDevice.cu)
-endif (USE_CUDA)
+endif ()
 
 define_yrtpet_lib("${SOURCES}")
 

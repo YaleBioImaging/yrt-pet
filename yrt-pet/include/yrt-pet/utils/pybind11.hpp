@@ -5,8 +5,6 @@
 
 #pragma once
 
-#if BUILD_PYBIND11
-
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;
@@ -37,5 +35,3 @@ namespace yrt
 {
 void py_setup_array(py::module& m);
 }
-
-#endif  // if BUILD_PYBIND11

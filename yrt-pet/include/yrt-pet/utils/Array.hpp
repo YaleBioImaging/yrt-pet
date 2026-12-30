@@ -17,19 +17,6 @@
 #include <memory>
 #include <numeric>
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-
-namespace py = pybind11;
-
-namespace yrt
-{
-
-void py_setup_array(py::module& m);
-
-}
-#endif
-
 namespace yrt
 {
 
@@ -390,36 +377,6 @@ public:
 		const T* data_ptr = src.getRawPointer();
 		std::copy(data_ptr, data_ptr + num_el, _data);
 	}
-
-#if BUILD_PYBIND11
-	// This function, although public, is only meant to be used within Python
-	//  from an ArrayNDAlias.
-	void bindFromNumpy(py::buffer np_data)
-	{
-		py::buffer_info buffer = np_data.request();
-
-		if (buffer.ndim != NDim)
-		{
-			throw std::invalid_argument(
-			    "The buffer given has the wrong number of dimensions");
-		}
-
-		if (buffer.format != py::format_descriptor<DType>::format())
-		{
-			throw std::invalid_argument(
-			    "The buffer given has the wrong data type");
-		}
-
-		std::array<size_t, NDim> shape;
-		for (int i = 0; i < buffer.ndim; i++)
-		{
-			shape[i] = buffer.shape[i];
-		}
-
-		setShape(shape);
-		_data = reinterpret_cast<T*>(buffer.ptr);
-	}
-#endif
 
 protected:
 	std::array<size_t, ndim> _shape;

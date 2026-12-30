@@ -1144,4 +1144,9 @@ void ImageAlias::bind(Array4DBase<float>& p_data)
 		throw std::runtime_error("An error occurred during Image binding");
 	}
 }
+
+template void Image::updateImageNearestNeighbor<true>(const Vector3D&, float, frame_t);
+template void Image::updateImageNearestNeighbor<false>(const Vector3D&, float, frame_t);
+template void Image::updateImageInterpolate<true>(const Vector3D&, float, frame_t);
+template void Image::updateImageInterpolate<false>(const Vector3D&, float, frame_t);
 }  // namespace yrt

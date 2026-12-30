@@ -29,5 +29,9 @@
 	declare_array<STRCAT4(Array, NDIM, D, Owned) < TYPE>, TYPE, \
 	    NDIM > (m, #TYPE)
 
+namespace yrt
+{
+void py_setup_array(py::module& m);
+}
 
 #endif  // if BUILD_PYBIND11

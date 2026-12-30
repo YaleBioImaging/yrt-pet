@@ -9,11 +9,6 @@
 #include "yrt-pet/datastruct/projection/ListMode.hpp"
 #include "yrt-pet/utils/Array.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/numpy.h>
-#include <pybind11/pybind11.h>
-#endif
-
 namespace yrt
 {
 class Scanner;

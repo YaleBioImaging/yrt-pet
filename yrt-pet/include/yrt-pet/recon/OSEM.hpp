@@ -13,10 +13,6 @@
 #include "yrt-pet/utils/RangeList.hpp"
 #include <vector>
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-#endif
-
 
 namespace yrt
 {
@@ -52,9 +48,6 @@ public:
 	void setSensitivityImages(const std::vector<Image*>& sensImages);
 	void setSensitivityImages(
 	    const std::vector<std::unique_ptr<Image>>& sensImages);
-#if BUILD_PYBIND11
-	void setSensitivityImages(const pybind11::list& pySensImgList);
-#endif
 	void setSensitivityImage(Image* sensImage, int subset = 0);
 
 	// OSEM Reconstruction

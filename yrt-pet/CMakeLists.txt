@@ -220,11 +220,11 @@ function(define_target_exe TARGET)
     set(CXXOPTS ${ARGC} GREATER 2 AND ${ARGV2})
     set(JSON OFF)
     setup_target(${TARGET} ${JSON} ${CXXOPTS} OFF)
-    target_link_options(${TARGET} PUBLIC
+    target_link_options(${TARGET} PRIVATE
         "$<HOST_LINK:-Wl$<COMMA>--whole-archive>"
         "$<HOST_LINK:$<TARGET_FILE:${YRTPET_LIB_NAME}>>"
         "$<HOST_LINK:-Wl$<COMMA>--no-whole-archive>")
-    target_link_libraries(${TARGET} PUBLIC ${YRTPET_LIB_NAME})
+    target_link_libraries(${TARGET} PRIVATE ${YRTPET_LIB_NAME})
     # In a Python wheel, executables go to the scripts directory so that pip
     # places them in the environment's bin/ folder (on PATH)
     if (SKBUILD)
@@ -244,11 +244,11 @@ if (BUILD_PYBIND11)
         set(JSON ON)
         set(CXXOPTS OFF)
         setup_target(${TARGET} ${JSON} ${CXXOPTS} ON)
-        target_link_options(${TARGET} PUBLIC
+        target_link_options(${TARGET} PRIVATE
             "$<HOST_LINK:-Wl$<COMMA>--whole-archive>"
             "$<HOST_LINK:$<TARGET_FILE:${YRTPET_LIB_NAME}>>"
             "$<HOST_LINK:-Wl$<COMMA>--no-whole-archive>")
-        target_link_libraries(${TARGET} PUBLIC ${YRTPET_LIB_NAME})
+        target_link_libraries(${TARGET} PRIVATE ${YRTPET_LIB_NAME})
         set_target_properties(${TARGET} PROPERTIES
             LIBRARY_OUTPUT_NAME ${TARGET}
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pyyrtpet/${TARGET}_wrapper/")

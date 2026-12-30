@@ -158,10 +158,7 @@ function(setup_target TARGET JSON CXXOPTS PYBIND11)
         target_link_libraries(${TARGET} PUBLIC CxxOpts)
     endif ()
     if (${PYBIND11} AND BUILD_PYBIND11)
-        target_include_directories(${TARGET}
-            PUBLIC ${pybind11_INCLUDE_DIR} ${Python_INCLUDE_DIRS})
-        target_link_libraries(${TARGET} PUBLIC pybind11::headers)
-        target_compile_definitions(${TARGET} PUBLIC BUILD_PYBIND11)
+        target_link_libraries(${TARGET} PRIVATE pybind11::headers)
     endif ()
     add_compile_definitions(HAVE_ZLIB)
     if (USE_CUDA)
@@ -222,7 +219,7 @@ function(define_target_exe TARGET)
     add_executable(${TARGET} ${ARGN})
     set(CXXOPTS ${ARGC} GREATER 2 AND ${ARGV2})
     set(JSON OFF)
-    setup_target(${TARGET} ${JSON} ${CXXOPTS} ${BUILD_PYBIND11})
+    setup_target(${TARGET} ${JSON} ${CXXOPTS} OFF)
     target_link_options(${TARGET} PUBLIC
         "$<HOST_LINK:-Wl$<COMMA>--whole-archive>"
         "$<HOST_LINK:$<TARGET_FILE:${YRTPET_LIB_NAME}>>"

@@ -8,21 +8,6 @@
 #include "yrt-pet/operators/OperatorProjector.hpp"
 #include "yrt-pet/utils/Tools.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-
-namespace py = pybind11;
-using namespace pybind11::literals;
-
-namespace yrt
-{
-void py_setup_lrem_cpu(pybind11::module& m)
-{
-	auto c = py::class_<LREM_CPU, LREM, OSEM_CPU>(m, "LREM_CPU");
-}
-}  // namespace yrt
-#endif
-
 namespace yrt
 {
 

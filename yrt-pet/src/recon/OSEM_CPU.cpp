@@ -14,23 +14,6 @@
 #include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/ProgressDisplayMultiThread.hpp"
 
-#include <utility>
-
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-
-namespace py = pybind11;
-using namespace pybind11::literals;
-
-namespace yrt
-{
-void py_setup_osem_cpu(pybind11::module& m)
-{
-	auto c = py::class_<OSEM_CPU, OSEM>(m, "OSEM_CPU");
-}
-}  // namespace yrt
-#endif
-
 namespace yrt
 {
 
@@ -241,8 +224,7 @@ void OSEM_CPU::prepareBuffersForRecon()
 	}
 
 	// Apply mask function
-	auto applyMask = [this](const Image* maskImage) -> void
-	{
+	auto applyMask = [this](const Image* maskImage) -> void {
 		outImage->applyThresholdBroadcast(maskImage, 0.0f, 0.0f, 0.0f, 1.0f,
 		                                  0.0f);
 	};

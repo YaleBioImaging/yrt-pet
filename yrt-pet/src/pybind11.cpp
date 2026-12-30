@@ -5,8 +5,6 @@
 
 #include "yrt-pet/datastruct/PluginFramework.hpp"
 
-#if BUILD_PYBIND11
-
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;
@@ -183,5 +181,3 @@ PYBIND11_MODULE(pyyrtpet, m)
 }
 
 }  // namespace yrt
-
-#endif  // if BUILD_PYBIND11

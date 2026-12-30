@@ -8,21 +8,6 @@
 #include "yrt-pet/operators/OperatorProjectorDevice.cuh"
 #include "yrt-pet/utils/Tools.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-
-namespace py = pybind11;
-using namespace pybind11::literals;
-
-namespace yrt
-{
-void py_setup_lrem_gpu(pybind11::module& m)
-{
-	auto c = py::class_<LREM_GPU, LREM, OSEM_GPU>(m, "LREM_GPU");
-}
-}  // namespace yrt
-#endif
-
 namespace yrt
 {
 
@@ -47,14 +32,13 @@ void LREM_GPU::prepareBuffersForRecon()
 	//  initUpdater). We can do it again here just in case (if code
 	//  changes in wrapper or updater), or trust we will remember to do
 	//  it here again if not initialized during projector creation
-	std::cout << "Setting HBasis for ProjectorUpdaterDeviceLR..."
-			  << std::endl;
+	std::cout << "Setting HBasis for ProjectorUpdaterDeviceLR..." << std::endl;
 	lr->setHBasis(projectorParams.HBasis);
 	if (lr->getUpdateH() != projectorParams.updateH)
 	{
 		throw std::logic_error(
-			"member updateH of ProjectorUpdaterLR is "
-			"different than input updateH in projectorParams");
+		    "member updateH of ProjectorUpdaterLR is "
+		    "different than input updateH in projectorParams");
 	}
 	mp_HNumerator->fill(0.f);
 	lr->setHBasisWrite(*mp_HNumerator);
@@ -145,8 +129,8 @@ void LREM_GPU::setupForDynamicRecon()
 	{
 		const Array2DAlias<float> HBasis = projectorParams.HBasis;
 		ASSERT_MSG(HBasis.isMemoryValid(),
-				   "The H matrix is not defined. Impossible to do Low-Rank "
-				   "reconstruction.");
+		           "The H matrix is not defined. Impossible to do Low-Rank "
+		           "reconstruction.");
 
 		const std::array<size_t, 2> dims = HBasis.getDims();
 		const auto rank = static_cast<int>(dims[0]);

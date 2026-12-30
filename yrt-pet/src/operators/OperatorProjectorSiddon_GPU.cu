@@ -16,30 +16,6 @@
 #include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/GPUUtils.cuh"
 
-
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-namespace py = pybind11;
-using namespace py::literals;
-
-namespace yrt
-{
-void py_setup_operatorprojectorsiddon_gpu(py::module& m)
-{
-	auto c = py::class_<OperatorProjectorSiddon_GPU, OperatorProjectorDevice>(
-	    m, "OperatorProjectorSiddon_GPU");
-	c.def(py::init<const ProjectorParams&, const BinIterator*>(),
-	      "proj_params"_a, "bin_iter"_a = nullptr);
-	c.def(py::init<const ProjectorParams&, const BinIterator*,
-	               std::vector<Constraint*>>(),
-	      "proj_params"_a, "bin_iter"_a, "constraints"_a);
-	c.def("setNumRays", &OperatorProjectorSiddon_GPU::setNumRays, "num_rays"_a);
-	c.def("getNumRays", &OperatorProjectorSiddon_GPU::getNumRays);
-}
-}  // namespace yrt
-
-#endif
-
 namespace yrt
 {
 

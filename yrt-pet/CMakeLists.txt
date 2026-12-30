@@ -160,7 +160,7 @@ function(setup_target TARGET JSON CXXOPTS PYBIND11)
     if (${PYBIND11} AND BUILD_PYBIND11)
         target_include_directories(${TARGET}
             PUBLIC ${pybind11_INCLUDE_DIR} ${Python_INCLUDE_DIRS})
-        target_link_libraries(${TARGET} PUBLIC ${Python_LIBRARIES})
+        target_link_libraries(${TARGET} PUBLIC pybind11::headers)
         target_compile_definitions(${TARGET} PUBLIC BUILD_PYBIND11)
     endif ()
     add_compile_definitions(HAVE_ZLIB)
@@ -179,7 +179,7 @@ function(define_yrtpet_lib SOURCES)
     target_sources(${YRTPET_LIB_NAME} PRIVATE ${SOURCES})
     set(JSON ON)
     set(CXXOPTS OFF)
-    setup_target(${YRTPET_LIB_NAME} ${JSON} ${CXXOPTS} ${BUILD_PYBIND11})
+    setup_target(${YRTPET_LIB_NAME} ${JSON} ${CXXOPTS} OFF)
     target_compile_options(${YRTPET_LIB_NAME} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-fPIC>
         "$<$<COMPILE_LANGUAGE:CUDA>:--compiler-options=-fPIC>")
@@ -197,7 +197,7 @@ function(define_yrtpet_lib SOURCES)
     if (BUILD_SHARED_LIB)
         add_library(${YRTPET_LIB_NAME}_shared SHARED)
         target_sources(${YRTPET_LIB_NAME}_shared PRIVATE ${SOURCES})
-        setup_target(${YRTPET_LIB_NAME}_shared ${JSON} ${CXXOPTS} ${BUILD_PYBIND11})
+        setup_target(${YRTPET_LIB_NAME}_shared ${JSON} ${CXXOPTS} OFF)
         target_compile_options(${YRTPET_LIB_NAME}_shared PRIVATE
             $<$<COMPILE_LANGUAGE:CXX>:-fPIC>
             "$<$<COMPILE_LANGUAGE:CUDA>:--compiler-options=-fPIC>")
@@ -347,10 +347,10 @@ define_external_target_header(JSON
 
 # pybind11
 if (BUILD_PYBIND11)
-    # Find Pybind11
-    find_package(Python COMPONENTS Interpreter Development REQUIRED)
-    find_package(pybind11 REQUIRED)
-endif (BUILD_PYBIND11)
+    set(PYBIND11_FINDPYTHON ON)
+    find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
+    find_package(pybind11 CONFIG REQUIRED)
+endif ()
 
 # # Targets
 add_subdirectory(src)

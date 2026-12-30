@@ -5,7 +5,6 @@
 
 #include "yrt-pet/utils/Globals.hpp"
 
-#if BUILD_PYBIND11
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;
@@ -36,5 +35,3 @@ void py_setup_globals(pybind11::module& m)
 	m.def("setPinnedMemoryEnabled", &globals::setPinnedMemoryEnabled);
 }
 }  // namespace yrt
-
-#endif  // if BUILD_PYBIND11

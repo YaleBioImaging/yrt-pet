@@ -4,9 +4,7 @@
  */
 
 #include "yrt-pet/utils/Array.hpp"
-#include <vector>
 
-#if BUILD_PYBIND11
 #include "yrt-pet/utils/pybind11.hpp"
 #include <pybind11/operators.h>
 #include <pybind11/pybind11.h>
@@ -186,5 +184,3 @@ void py_setup_array(py::module& m)
 }
 
 }  // namespace yrt
-
-#endif  // if BUILD_PYBIND11

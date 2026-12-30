@@ -8,6 +8,7 @@
 
 #include "yrt-pet/datastruct/projection/Histogram3D.hpp"
 #include "yrt-pet/datastruct/projection/ListModeLUT.hpp"
+#include "yrt-pet/datastruct/projection/RandomsHistogram.hpp"
 #include "yrt-pet/datastruct/projection/Sinogram3D.hpp"
 #include "yrt-pet/datastruct/projection/SinogramConverter.hpp"
 #include "yrt-pet/datastruct/scanner/DetRegular.hpp"
@@ -63,6 +64,71 @@ TEST_CASE("sino-converter-fromHistogram3D", "[sinogram3d][converter]")
 	const double sinoTotal = sumProjections(*sino);
 	CHECK(sinoTotal <= h3dTotal + 1e-3);
 	CHECK(sinoTotal > 0.0);
+}
+
+TEST_CASE("sino-converter-fromHistogram", "[sinogram3d][converter]")
+{
+	// With DOI layers: several LORs per ring pair and crystal pair
+	auto scanner = util::test::makeFakeScanner(
+	    /*axialFOV=*/160.0f, /*crystalSize_z=*/1.0f,
+	    /*crystalSize_trans=*/1.0f, /*crystalDepth=*/10.0f,
+	    /*scannerRadius=*/200.0f, /*detsPerRing=*/24,
+	    /*numRings=*/8, /*numDOI=*/2, /*maxRingDiff=*/5,
+	    /*minAngDiff=*/4, /*detsPerBlock=*/4);
+
+	// Different value for every LOR
+	RandomsHistogram randoms(*scanner, 0.5f);
+	Array1DOwned<float> singles;
+	singles.allocate(scanner->getNumDets());
+	for (size_t d = 0; d < scanner->getNumDets(); d++)
+	{
+		singles[d] = 1.0f + static_cast<float>((d * 37) % 101) / 101.0f;
+	}
+	randoms.setSinglesRates(singles);
+
+	Histogram3DOwned h3d(*scanner);
+	h3d.allocate();
+	for (bin_t b = 0; b < h3d.count(); b++)
+	{
+		h3d.setProjectionValue(
+		    b, randoms.getProjectionValueFromHistogramBin(
+		           h3d.getDetPairFromBinId(b)));
+	}
+
+	const size_t span = GENERATE(1, 3);
+	const size_t maxRingDiff = GENERATE(0, 3, 5, 7);
+	const SinogramParams params =
+	    SinogramParams::fromScanner(*scanner, 13, 21, span, maxRingDiff);
+	const auto ref = sino::fromHistogram3D(h3d, params);
+
+	SECTION("same-as-histogram3D")
+	{
+		const auto fromRandoms = sino::fromHistogram(randoms, params);
+		const auto fromH3d = sino::fromHistogram(h3d, params);
+		REQUIRE(sumProjections(*ref) > 0.0);
+		for (bin_t b = 0; b < ref->count(); b++)
+		{
+			const float refValue = ref->getProjectionValue(b);
+			REQUIRE(fromRandoms->getProjectionValue(b) ==
+			        Approx(refValue).epsilon(1e-4));
+			REQUIRE(fromH3d->getProjectionValue(b) ==
+			        Approx(refValue).epsilon(1e-4));
+		}
+	}
+
+	SECTION("scale-and-rmax")
+	{
+		const float rMax = 90.0f;
+		const auto sino = sino::fromHistogram(randoms, params, 10.0f, rMax);
+		for (bin_t b = 0; b < ref->count(); b++)
+		{
+			const bool keep = std::abs(ref->getR(b % ref->numR)) <= rMax;
+			const float refValue =
+			    keep ? 10.0f * ref->getProjectionValue(b) : 0.0f;
+			REQUIRE(sino->getProjectionValue(b) ==
+			        Approx(refValue).epsilon(1e-4));
+		}
+	}
 }
 
 TEST_CASE("sino-converter-toHistogram3D", "[sinogram3d][converter]")

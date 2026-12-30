@@ -193,6 +193,7 @@ Three converter functions are available (both C++ in `yrt::sino` and Python):
 |-------------------------|------------------------------------------------------|
 | `fillSinoFromListMode`  | Bin a `ListMode` into a `Sinogram3D` in-place        |
 | `sinoFromHistogram3D`   | Convert a `Histogram3D` to a new `Sinogram3DOwned`   |
+| `sinoFromHistogram`     | Accumulate any `Histogram` (sensitivity, `RandomsHistogram`) into a new `Sinogram3DOwned`, without a `Histogram3D` in memory |
 | `sinoToHistogram3D`     | Convert a `Sinogram3D` to a new `Histogram3DOwned`   |
 
 ```python3
@@ -203,6 +204,11 @@ yrt.fillSinoFromListMode(sino, listmode, num_threads=-1)
 
 # Histogram3D → sinogram
 sino = yrt.sinoFromHistogram3D(h3d, params)
+
+# Sensitivity and randoms -> sinograms, without a Histogram3D in memory
+norm_sino = yrt.sinoFromHistogram(norm, params, r_max=160)
+randoms_sino = yrt.sinoFromHistogram(randoms, params, scale=scan_duration_s,
+                                     r_max=160)
 
 # Sinogram → Histogram3D
 h3d = yrt.sinoToHistogram3D(sino)

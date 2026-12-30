@@ -28,6 +28,18 @@ void fillFromListMode(Sinogram3D& sino, const ListMode& lm,
 std::unique_ptr<Sinogram3DOwned> fromHistogram3D(const Histogram3D& h3d,
                                                  const SinogramParams& params);
 
+// Accumulate any Histogram (sensitivity, RandomsHistogram, ...) into a new
+// Sinogram3D.  Loops over the LORs of a Histogram3D of the scanner without
+// allocating it: the memory is the one of the sinogram, plus 16 bytes per
+// transaxial detector pair.  LORs with a disabled detector are skipped.
+// scale: factor applied to the values (scan duration in s for a
+//        RandomsHistogram, whose values are in counts/s).
+// rMax: skip the radial bins with |r| > rMax (mm).  Negative: keep all bins.
+std::unique_ptr<Sinogram3DOwned> fromHistogram(const Histogram& histo,
+                                               const SinogramParams& params,
+                                               float scale = 1.0f,
+                                               float rMax = -1.0f);
+
 // Convert Sinogram3D to Histogram3D (SSRB-like rebinning).
 // Each sinogram bin is mapped to an H3D bin via the approximate
 // getDetector1/2 formula.  The result has the same scanner as the sinogram.

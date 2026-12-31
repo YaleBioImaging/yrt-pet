@@ -17,15 +17,14 @@ Steps
 4. 2D Colsher filter for each (tan_theta, phi).
 5. 3D voxel-driven backprojection along the oblique LORs.
 
-Requires numpy, scipy and numba (nibabel for NIfTI files).  prompts.sino has
-to be made with the corrected Sinogram3D::getBinIdFromDetPair (phi is the
-angle of the LOR and the sign of the segment follows phi).
+Requires numpy, scipy and numba, and pyyrtpet and nibabel for the files.
+prompts.sino has to be made with the corrected Sinogram3D::getBinIdFromDetPair
+(phi is the angle of the LOR and the sign of the segment follows phi).
 
 Units: the image is in counts per mm of LOR and per unit of sensitivity.
 """
 
 import argparse
-import json
 import os
 import time
 
@@ -494,34 +493,10 @@ def ring_pairs(n_rings, max_ring_diff):
     return np.array(out)
 
 
-def read_scanner(fname):
-    """Scanner JSON file and detector positions [layer, ring, trans, 3]."""
-    with open(fname) as f:
-        js = json.load(f)
-    n_rings = int(js['num_rings'])
-    n_trans = int(js['dets_per_ring'])
-    n_doi = int(js['num_doi'])
-    if js.get('detCoord'):
-        lut = js['detCoord']
-        if not os.path.isabs(lut):
-            lut = os.path.join(os.path.dirname(os.path.abspath(fname)), lut)
-        pos = np.fromfile(lut, dtype=np.float32).reshape(-1, 6)[:, :3]
-        pos = pos.reshape(n_doi, n_rings, n_trans, 3)
-    else:
-        # Same positions as DetRegular::generateLUT
-        n_det = int(js['dets_per_block'])
-        a = np.repeat(np.arange(n_trans // n_det), n_det)
-        a = a * 2 * np.pi * n_det / n_trans
-        u = np.tile((np.arange(n_det) + 0.5) / n_det - 0.5, n_trans // n_det)
-        u = u * js['crystalSize_trans'] * n_det if n_det > 1 else 0.0 * u
-        r = js['scannerRadius'] + js['crystalDepth'] * (np.arange(n_doi) + 0.5)
-        r = r[:, None, None]
-        z = ((np.arange(n_rings) + 0.5) / n_rings - 0.5) * js['axialFOV']
-        pos = np.empty((n_doi, n_rings, n_trans, 3), dtype=np.float32)
-        pos[..., 0] = r * np.cos(a) - u * np.sin(a)
-        pos[..., 1] = r * np.sin(a) + u * np.cos(a)
-        pos[..., 2] = z[None, :, None]
-    return js, pos
+def detector_positions(scanner):
+    """Detector positions of a yrt.Scanner, [layer, ring, trans, 3]."""
+    return scanner.createLUT()[:, :3].reshape(
+        scanner.numDOI, scanner.numRings, scanner.detsPerRing, 3)
 
 
 def main():
@@ -564,23 +539,24 @@ def main():
                  'rates from RandomsHistogram, 1 for counts)')
 
     import nibabel as nib
+    import pyyrtpet as yrt
 
-    js, pos = read_scanner(a.scanner)
-    with open(os.path.splitext(a.input)[0] + '.sinoparams') as f:
-        sp = json.load(f)
-    if sp['span'] != 1 or sp['numTOF'] != 1:
+    scanner = yrt.Scanner(a.scanner)
+    pos = detector_positions(scanner)
+    sp = yrt.SinogramParams.fromFile(scanner, a.input)
+    if sp.span != 1 or sp.numTOF != 1:
         ap.error('needs a non-TOF sinogram with span 1')
     radius = float(np.hypot(pos[..., 0], pos[..., 1]).mean())
     ring_z = pos[..., 2].mean(axis=(0, 2))
-    geo = Geometry(sp['numPhi'], sp['numR'], float(js['scannerRadius']),
-                   ring_z, ring_pairs(len(ring_z), sp['maxRingDiff']), radius)
+    geo = Geometry(sp.numPhi, sp.numR, scanner.scannerRadius,
+                   ring_z, ring_pairs(len(ring_z), sp.maxRingDiff), radius)
 
     prompts = open_sino(a.input)
     norm = open_sino(a.norm) if a.norm else None
     randoms = open_sino(a.randoms) if a.randoms else None
     lors = None
     if norm is None:
-        lors = lors_per_bin(pos[:, 0, :, :2], geo, int(js['min_ang_diff']))
+        lors = lors_per_bin(pos[:, 0, :, :2], geo, scanner.minAngDiff)
 
     kw = {}
     if a.mu:

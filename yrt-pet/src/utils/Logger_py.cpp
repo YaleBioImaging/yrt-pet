@@ -6,7 +6,7 @@
 #include "yrt-pet/utils/Logger.hpp"
 
 #include <pybind11/numpy.h>
-#include "yrt-pet/pybind11.hpp"
+#include "yrt-pet/utils/pybind11.hpp"
 #include <pybind11/pybind11.h>
 namespace py = pybind11;
 

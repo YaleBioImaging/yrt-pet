@@ -7,7 +7,7 @@
 
 #include "yrt-pet/datastruct/projection/Histogram.hpp"
 
-#include "yrt-pet/pybind11.hpp"
+#include "yrt-pet/utils/pybind11.hpp"
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 

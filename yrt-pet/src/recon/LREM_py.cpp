@@ -6,7 +6,7 @@
 #include "yrt-pet/recon/LREM.hpp"
 
 #include <pybind11/numpy.h>
-#include "yrt-pet/pybind11.hpp"
+#include "yrt-pet/utils/pybind11.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;

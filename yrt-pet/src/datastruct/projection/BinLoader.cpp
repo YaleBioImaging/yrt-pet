@@ -9,37 +9,6 @@
 
 #include <cstring>
 
-#if BUILD_PYBIND11
-
-#include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
-
-namespace py = pybind11;
-using namespace py::literals;
-
-namespace yrt
-{
-void py_setup_binloader(py::module& m)
-{
-	auto c = py::class_<BinLoader>(m, "BinLoader");
-	c.def(py::init<const std::vector<Constraint*>&,
-	               const std::set<ProjectionPropertyType>&>(),
-	      "contraints"_a, "proj_properties"_a);
-	c.def("allocate", &BinLoader::allocate, "num_elements_properties"_a);
-	c.def("isAllocated", &BinLoader::isAllocated);
-	c.def("clearConstraints", &BinLoader::clearConstraints);
-	c.def("collectFromBins", &BinLoader::collectFromBins, "proj_data"_a,
-	      "bin_iter"_a, "memset_on_invalid"_a);
-	c.def("verifyConstraints", &BinLoader::verifyConstraints, "row"_a);
-	c.def("collectInfo", &BinLoader::collectInfo, "bin"_a, "proj_idx"_a,
-	      "cons_idx"_a, "proj_data"_a, "collect_flags"_a);
-	c.def("getProjectionPropertiesSize",
-	      &BinLoader::getProjectionPropertiesSize);
-}
-}  // namespace yrt
-
-#endif
-
 namespace yrt
 {
 
@@ -130,6 +99,10 @@ void BinLoader::parallelDoOnBins(
 	{
 		progress = std::make_unique<util::ProgressDisplay>(numBins, 10);
 	}
+	else
+	{
+		(void)progress;
+	}
 
 	util::parallelForChunked(
 	    numBins, numThreads,
@@ -142,6 +115,10 @@ void BinLoader::parallelDoOnBins(
 			    {
 				    progress->progress(binIdx);
 			    }
+		    }
+		    else
+		    {
+			    (void)progress;
 		    }
 
 		    const bin_t bin = binIter.get(binIdx);

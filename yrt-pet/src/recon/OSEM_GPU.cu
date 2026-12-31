@@ -16,21 +16,6 @@
 #include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/Tools.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-
-namespace py = pybind11;
-using namespace pybind11::literals;
-
-namespace yrt
-{
-void py_setup_osem_gpu(pybind11::module& m)
-{
-	auto c = py::class_<OSEM_GPU, OSEM>(m, "OSEM_GPU");
-}
-}  // namespace yrt
-#endif
-
 namespace yrt
 {
 

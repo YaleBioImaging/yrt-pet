@@ -9,26 +9,6 @@
 #include "yrt-pet/utils/Assert.hpp"
 #include "yrt-pet/utils/Utilities.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
-
-namespace py = pybind11;
-using namespace pybind11::literals;
-
-namespace yrt
-{
-void py_setup_io(py::module& m)
-{
-	m.def("openProjectionData", &io::openProjectionData, "input_fname"_a,
-	      "input_format"_a, "scanner"_a, "plugin_options"_a);
-	m.def("getProjector", io::getProjector, "projector_name"_a);
-	m.def("possibleFormats", io::possibleFormats);
-}
-}  // namespace yrt
-
-#endif
-
 namespace yrt
 {
 std::unique_ptr<ProjectionData> io::openProjectionData(

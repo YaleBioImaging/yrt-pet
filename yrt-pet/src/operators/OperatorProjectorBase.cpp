@@ -8,25 +8,6 @@
 #include "yrt-pet/datastruct/projection/ProjectionProperties.hpp"
 #include "yrt-pet/utils/Globals.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
-
-namespace py = pybind11;
-using namespace py::literals;
-
-namespace yrt
-{
-void py_setup_operatorprojectorbase(py::module& m)
-{
-	auto c =
-	    py::class_<OperatorProjectorBase, Operator>(m, "OperatorProjectorBase");
-	c.def("getBinIter", &OperatorProjectorBase::getBinIter);
-	c.def("getScanner", &OperatorProjectorBase::getScanner);
-}
-}  // namespace yrt
-#endif
-
 namespace yrt
 {
 

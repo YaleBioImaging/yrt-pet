@@ -65,10 +65,8 @@ set(SOURCES
     scatter/ScatterEstimator.cpp
     scatter/ScatterSpace.cpp
     scatter/SingleScatterSimulator.cpp
-    utils/Array.cpp
     utils/Assert.cpp
     utils/FileReader.cpp
-    utils/Globals.cpp
     utils/Logger.cpp
     utils/ProgressDisplay.cpp
     utils/ProgressDisplayMultiThread.cpp
@@ -107,9 +105,8 @@ if (USE_CUDA)
         utils/GPUKernelUtils.cu
         utils/PageLockedBuffer.cu
         utils/ReconstructionUtilsDevice.cu
-        utils/ImageUtilsDevice.cu
-    )
-endif (USE_CUDA)
+        utils/ImageUtilsDevice.cu)
+endif ()
 
 define_yrtpet_lib("${SOURCES}")
 
@@ -118,9 +115,14 @@ if (USE_CUDA)
 endif ()
 
 # pybind111
-set(SOURCES_PYBIND11
-    pybind11.cpp)
-
 if (BUILD_PYBIND11)
+    file(GLOB_RECURSE SOURCES_PYBIND11 CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/*_py.cpp")
+    list(APPEND SOURCES_PYBIND11 pybind11.cpp)
+    if (USE_CUDA)
+        file(GLOB_RECURSE SOURCES_PYBIND11_CUDA CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/*_py.cu")
+        list(APPEND SOURCES_PYBIND11 ${SOURCES_PYBIND11_CUDA})
+    endif ()
     define_target_pybind11(py${YRTPET_LIB_NAME} "${SOURCES_PYBIND11}" ${CMAKE_SOURCE_DIR})
-endif (BUILD_PYBIND11)
+endif ()

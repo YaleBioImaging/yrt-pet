@@ -10,26 +10,6 @@
 #include <stdexcept>
 #include <string>
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-namespace py = pybind11;
-
-namespace yrt
-{
-void py_setup_crystal(py::module& m)
-{
-	py::enum_<scatter::CrystalMaterial>(m, "CrystalMaterial")
-	    .value("LSO", scatter::CrystalMaterial::LSO)
-	    .value("LYSO", scatter::CrystalMaterial::LYSO)
-	    .export_values();
-	m.def("getMuDet", &scatter::getMuDet);
-	m.def("getCrystalMaterialFromName", &scatter::getCrystalMaterialFromName);
-	m.def("getCrystal", &scatter::getCrystalMaterialFromName);  // alias
-}
-}  // namespace yrt
-
-#endif
-
 namespace yrt
 {
 namespace scatter

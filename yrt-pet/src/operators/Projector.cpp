@@ -10,35 +10,6 @@
 #include "yrt-pet/operators/ProjectorDD.hpp"
 #include "yrt-pet/operators/ProjectorSiddon.hpp"
 
-#if BUILD_PYBIND11
-#include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
-
-namespace py = pybind11;
-using namespace py::literals;
-
-namespace yrt
-{
-void py_setup_projector(py::module& m)
-{
-	auto c = py::class_<Projector>(m, "Projector");
-
-	c.def_static("create", &Projector::create, "proj_params"_a);
-
-	c.def("getProjectionPropertyTypes", &Projector::getProjectionPropertyTypes);
-
-	c.def("addTOF", &Projector::addTOF, "tof_width_ps"_a, "tof_num_std"_a);
-	c.def("addProjPSF", &Projector::addProjPSF, "proj_psf_fname"_a);
-
-	c.def("getTOFHelper", &Projector::getTOFHelper,
-	      py::return_value_policy::reference_internal);
-	c.def("getProjectionPsfManager", &Projector::getProjectionPsfManager,
-	      py::return_value_policy::reference_internal);
-}
-}  // namespace yrt
-
-#endif
-
 namespace yrt
 {
 

@@ -8,6 +8,7 @@ GTAGS
 /.vscode/
 .DS_Store
 .*cache/
+*release/
 compile_commands.json
 .clangd
 /build*/

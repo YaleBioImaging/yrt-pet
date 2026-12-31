@@ -25,18 +25,18 @@ message(STATUS "Git root: ${YRTPET_GIT_ROOT}")
 
 if(GIT_FOUND AND EXISTS "${YRTPET_GIT_ROOT}/.git")
     execute_process(
-            COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
-            WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
-            OUTPUT_VARIABLE YRTPET_GIT_HASH
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET)
+        COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+        WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
+        OUTPUT_VARIABLE YRTPET_GIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
 
     # Check if git repo is dirty
     execute_process(
-            COMMAND ${GIT_EXECUTABLE} diff-index --quiet HEAD
-            WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
-            RESULT_VARIABLE GIT_DIRTY_RESULT
-            ERROR_QUIET)
+        COMMAND ${GIT_EXECUTABLE} diff-index --quiet HEAD
+        WORKING_DIRECTORY "${YRTPET_GIT_ROOT}"
+        RESULT_VARIABLE GIT_DIRTY_RESULT
+        ERROR_QUIET)
     if(NOT GIT_DIRTY_RESULT EQUAL 0)
         set(YRTPET_GIT_DIRTY TRUE)
     else()
@@ -63,9 +63,9 @@ message(STATUS "YRT-PET Version: ${YRTPET_VERSION_STRING}")
 
 # Generate version.h from template
 configure_file(
-        "${CMAKE_SOURCE_DIR}/include/yrt-pet/version.h.in"
-        "${CMAKE_BINARY_DIR}/include/yrt-pet/version.h"
-        @ONLY)
+    "${CMAKE_SOURCE_DIR}/include/yrt-pet/version.h.in"
+    "${CMAKE_BINARY_DIR}/include/yrt-pet/version.h"
+    @ONLY)
 # Add generated directory to include path
 list(APPEND CMAKE_INCLUDE_CURRENT_DIR "${CMAKE_BINARY_DIR}/include")
 
@@ -158,10 +158,7 @@ function(setup_target TARGET JSON CXXOPTS PYBIND11)
         target_link_libraries(${TARGET} PUBLIC CxxOpts)
     endif ()
     if (${PYBIND11} AND BUILD_PYBIND11)
-        target_include_directories(${TARGET}
-            PUBLIC ${pybind11_INCLUDE_DIR} ${Python_INCLUDE_DIRS})
-        target_link_libraries(${TARGET} PUBLIC ${Python_LIBRARIES})
-        target_compile_definitions(${TARGET} PUBLIC BUILD_PYBIND11)
+        target_link_libraries(${TARGET} PRIVATE pybind11::headers)
     endif ()
     add_compile_definitions(HAVE_ZLIB)
     if (USE_CUDA)
@@ -179,7 +176,7 @@ function(define_yrtpet_lib SOURCES)
     target_sources(${YRTPET_LIB_NAME} PRIVATE ${SOURCES})
     set(JSON ON)
     set(CXXOPTS OFF)
-    setup_target(${YRTPET_LIB_NAME} ${JSON} ${CXXOPTS} ${BUILD_PYBIND11})
+    setup_target(${YRTPET_LIB_NAME} ${JSON} ${CXXOPTS} OFF)
     target_compile_options(${YRTPET_LIB_NAME} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-fPIC>
         "$<$<COMPILE_LANGUAGE:CUDA>:--compiler-options=-fPIC>")
@@ -197,7 +194,7 @@ function(define_yrtpet_lib SOURCES)
     if (BUILD_SHARED_LIB)
         add_library(${YRTPET_LIB_NAME}_shared SHARED)
         target_sources(${YRTPET_LIB_NAME}_shared PRIVATE ${SOURCES})
-        setup_target(${YRTPET_LIB_NAME}_shared ${JSON} ${CXXOPTS} ${BUILD_PYBIND11})
+        setup_target(${YRTPET_LIB_NAME}_shared ${JSON} ${CXXOPTS} OFF)
         target_compile_options(${YRTPET_LIB_NAME}_shared PRIVATE
             $<$<COMPILE_LANGUAGE:CXX>:-fPIC>
             "$<$<COMPILE_LANGUAGE:CUDA>:--compiler-options=-fPIC>")
@@ -222,12 +219,12 @@ function(define_target_exe TARGET)
     add_executable(${TARGET} ${ARGN})
     set(CXXOPTS ${ARGC} GREATER 2 AND ${ARGV2})
     set(JSON OFF)
-    setup_target(${TARGET} ${JSON} ${CXXOPTS} ${BUILD_PYBIND11})
-    target_link_options(${TARGET} PUBLIC
+    setup_target(${TARGET} ${JSON} ${CXXOPTS} OFF)
+    target_link_options(${TARGET} PRIVATE
         "$<HOST_LINK:-Wl$<COMMA>--whole-archive>"
         "$<HOST_LINK:$<TARGET_FILE:${YRTPET_LIB_NAME}>>"
         "$<HOST_LINK:-Wl$<COMMA>--no-whole-archive>")
-    target_link_libraries(${TARGET} PUBLIC ${YRTPET_LIB_NAME})
+    target_link_libraries(${TARGET} PRIVATE ${YRTPET_LIB_NAME})
     # In a Python wheel, executables go to the scripts directory so that pip
     # places them in the environment's bin/ folder (on PATH)
     if (SKBUILD)
@@ -240,22 +237,25 @@ endfunction()
 if (BUILD_PYBIND11)
     # Wrapper for pybind11 target (link against library)
     function(define_target_pybind11 TARGET SOURCES PYFOLD)
-        pybind11_add_module(${TARGET} ${SOURCES})
+        pybind11_add_module(${TARGET} NO_EXTRAS ${SOURCES})
+        if (NOT CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
+            pybind11_strip(${TARGET})
+        endif ()
         set(JSON ON)
         set(CXXOPTS OFF)
         setup_target(${TARGET} ${JSON} ${CXXOPTS} ON)
-        target_link_options(${TARGET} PUBLIC
+        target_link_options(${TARGET} PRIVATE
             "$<HOST_LINK:-Wl$<COMMA>--whole-archive>"
             "$<HOST_LINK:$<TARGET_FILE:${YRTPET_LIB_NAME}>>"
             "$<HOST_LINK:-Wl$<COMMA>--no-whole-archive>")
-        target_link_libraries(${TARGET} PUBLIC ${YRTPET_LIB_NAME})
+        target_link_libraries(${TARGET} PRIVATE ${YRTPET_LIB_NAME})
         set_target_properties(${TARGET} PROPERTIES
             LIBRARY_OUTPUT_NAME ${TARGET}
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pyyrtpet/${TARGET}_wrapper/")
         add_custom_target(copy_py_${TARGET} ALL)
         if (EXISTS ${PYFOLD}/python/${TARGET})
-	    install(DIRECTORY "${PYFOLD}/python/${TARGET}/"
-		DESTINATION "${TARGET}_wrapper")
+            install(DIRECTORY "${PYFOLD}/python/${TARGET}/"
+                DESTINATION "${TARGET}_wrapper")
             add_custom_command(TARGET copy_py_${TARGET}
                 COMMAND
                 ${CMAKE_COMMAND} -E copy_directory
@@ -264,15 +264,15 @@ if (BUILD_PYBIND11)
         endif ()
         add_custom_target(copy_py_init_${TARGET} ALL)
         if (EXISTS ${PYFOLD}/python/__init__.py)
-	    install(FILES "${PYFOLD}/python/__init__.py"
-		DESTINATION ".")
+            install(FILES "${PYFOLD}/python/__init__.py"
+                DESTINATION ".")
             add_custom_command(TARGET copy_py_init_${TARGET}
                 COMMAND
                 ${CMAKE_COMMAND} -E copy
                 ${PYFOLD}/python/__init__.py
                 ${CMAKE_BINARY_DIR}/pyyrtpet/__init__.py)
         endif ()
-	install(TARGETS ${TARGET}
+        install(TARGETS ${TARGET}
             LIBRARY DESTINATION "${TARGET}_wrapper")
     endfunction()
 
@@ -296,7 +296,7 @@ endif ()
 
 # Add target from external header only library
 function(define_external_target_header TARGET
-    URL MD5SUM INCLUDE_PATH FLAG_DOWNLOAD)
+        URL MD5SUM INCLUDE_PATH FLAG_DOWNLOAD)
     if (${FLAG_DOWNLOAD})
         ExternalProject_Add(${TARGET}-External
             URL ${URL}
@@ -347,10 +347,10 @@ define_external_target_header(JSON
 
 # pybind11
 if (BUILD_PYBIND11)
-    # Find Pybind11
-    find_package(Python COMPONENTS Interpreter Development REQUIRED)
-    find_package(pybind11 REQUIRED)
-endif (BUILD_PYBIND11)
+    set(PYBIND11_FINDPYTHON ON)
+    find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
+    find_package(pybind11 CONFIG REQUIRED)
+endif ()
 
 # # Targets
 add_subdirectory(src)

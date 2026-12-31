@@ -3,9 +3,7 @@
  * file 'LICENSE.txt', which is part of this source code package.
  */
 
-#include "yrt-pet/datastruct/PluginFramework.hpp"
-
-#if BUILD_PYBIND11
+#include "yrt-pet/datastruct/PluginFramework_py.hpp"
 
 #include <pybind11/pybind11.h>
 
@@ -179,9 +177,7 @@ PYBIND11_MODULE(pyyrtpet, m)
 #endif
 
 	// Add the plugins
-	plugin::PluginRegistry::instance().addAllPybind11Modules(m);
+	plugin::addAllPybind11Modules(m);
 }
 
 }  // namespace yrt
-
-#endif  // if BUILD_PYBIND11
